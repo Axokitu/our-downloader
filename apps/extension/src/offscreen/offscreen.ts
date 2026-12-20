@@ -40,14 +40,14 @@ async function downloadSubtitle(url:string,name:string,maxFileBytes:number):Prom
       const data=await fetchBytes(segment.url,segment.range,maxFileBytes);
       bytes+=data.byteLength;
       if(bytes>maxFileBytes)throw new Error("Sous-titres supérieurs à la limite configurée.");
-      let part=new TextDecoder().decode(data).replace(/^\\uFEFF/,"").trim();
-      part=part.replace(/^WEBVTT[^\\n]*\\n+/,"").trim();
+      let part=new TextDecoder().decode(data).replace(/^\uFEFF/,"").trim();
+      part=part.replace(/^WEBVTT[^\n]*\n+/,"").trim();
       if(part)chunks.push(part);
     }
-    text="WEBVTT\\n\\n"+chunks.join("\\n\\n");
+    text="WEBVTT\n\n"+chunks.join("\n\n");
   }else{
     text=body;
-    if(!/^WEBVTT(?:\\s|$)/.test(text.trimStart()))throw new Error("Format de sous-titres non reconnu (WebVTT attendu).");
+    if(!/^WEBVTT(?:\s|$)/.test(text.trimStart()))throw new Error("Format de sous-titres non reconnu (WebVTT attendu).");
   }
   const blob=new Blob([text],{type:"text/vtt;charset=utf-8"});
   const objectUrl=URL.createObjectURL(blob);
