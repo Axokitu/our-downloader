@@ -46,7 +46,7 @@ async function waitForJob(job:Job,control:JobControl):Promise<void>{
   if(control.cancelled)throw new Error("Téléchargement annulé.");
 }
 function getMaxFileBytes(job:Job):number{
-  const mb=Math.max(50,Math.min(4096,Number(job.maxFileSizeMB)||512));
+  const mb=Math.max(1,Math.min(8192,Number(job.maxFileSizeMB)||512));
   return mb*1024*1024;
 }
 function toArrayBuffer(data:Uint8Array):ArrayBuffer{
