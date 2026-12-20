@@ -69,6 +69,46 @@ async function getFfmpeg():Promise<FFmpeg>{
   }
   return ffmpegLoading;
 }
+function isRetryableStatus(status:number):boolean{
+  return status===408||status===425||status===429||status===500||status===502||status===503||status===504;
+}
+function retryDelay(response:Response,attempt:number):number{
+  const retryAfter=response.headers.get("retry-after");
+  if(retryAfter){
+    const seconds=Number(retryAfter);
+    const date=Date.parse(retryAfter);
+    const requested=Number.isFinite(seconds)?seconds*1000:(Number.isFinite(date)?date-Date.now():NaN);
+    if(Number.isFinite(requested)&&requested>0)return Math.min(requested,8000);
+  }
+  return attempt===0?1000:2000;
+}
+async function waitBeforeRetry(ms:number,signal?:AbortSignal):Promise<void>{
+  if(signal?.aborted)throw new DOMException("Téléchargement annulé.","AbortError");
+  await new Promise<void>((resolve,reject)=>{
+    const timer=setTimeout(()=>{signal?.removeEventListener("abort",abort);resolve();},ms);
+    const abort=()=>{clearTimeout(timer);signal?.removeEventListener("abort",abort);reject(new DOMException("Téléchargement annulé.","AbortError"));};
+    signal?.addEventListener("abort",abort,{once:true});
+  });
+}
+async function fetchWithRetry(url:string,request:RequestInit,job:Job,control:JobControl,label:string):Promise<Response>{
+  const signal=request.signal??undefined;
+  for(let attempt=0;attempt<3;attempt++){
+    await waitForJob(job,control);
+    let response:Response;
+    try{response=await fetch(url,request);}
+    catch(error){
+      if(signal?.aborted||control.cancelled)throw new Error("Téléchargement annulé.");
+      if(attempt===2)throw new Error("Échec de récupération "+label+" sur "+new URL(url).host+" après 3 tentatives : le serveur peut exiger la session de la page ou bloquer la requête (CORS/référent). "+(error instanceof Error?error.message:""));
+      await waitBeforeRetry(attempt===0?1000:2000,signal);
+      continue;
+    }
+    if(!isRetryableStatus(response.status)||attempt===2)return response;
+    const delay=retryDelay(response,attempt);
+    try{await response.body?.cancel();}catch{/* Ignore an unread retry response. */}
+    await waitBeforeRetry(delay,signal);
+  }
+  throw new Error("Échec de récupération "+label+".");
+}
 async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,pageUrl?:string,signal?:AbortSignal):Promise<Uint8Array>{
   const headers:Record<string,string>={};
   let expectedLength:number|undefined;
@@ -81,9 +121,7 @@ async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,
   }
   const request:RequestInit={credentials:"include",redirect:"follow",headers,signal};
   if(pageUrl){try{const protocol=new URL(pageUrl).protocol;if(protocol==="http:"||protocol==="https:")request.referrer=pageUrl;}catch{/* Ignore an invalid source-page URL. */}}
-  let response:Response;
-  try{response=await fetch(url,request);}
-  catch(error){throw new Error("Échec de récupération d'un segment sur "+new URL(url).host+" : le serveur peut exiger la session de la page ou bloquer la requête (CORS/référent). "+(error instanceof Error?error.message:""));}
+  const response=await fetchWithRetry(url,request,job,control,"d'un segment");
   if(!response.ok)throw new Error("Un segment est inaccessible (HTTP "+response.status+").");
   if(range&&response.status!==206)throw new Error("Le serveur ne respecte pas la plage d'octets demandée.");
   const length=Number(response.headers.get("content-length")||0);
@@ -124,9 +162,7 @@ async function downloadSubtitle(url:string,maxFileBytes:number,pageUrl:string|un
   await waitForJob(job,control);
   const request:RequestInit={credentials:"include",redirect:"follow",signal:control.abortController.signal};
   if(pageUrl){try{const protocol=new URL(pageUrl).protocol;if(protocol==="http:"||protocol==="https:")request.referrer=pageUrl;}catch{/* Ignore an invalid source-page URL. */}}
-  let response:Response;
-  try{response=await fetch(url,request);}
-  catch(error){throw new Error("Impossible de récupérer les sous-titres sur "+new URL(url).host+" : accès réseau refusé (CORS, session ou référent). "+(error instanceof Error?error.message:""));}
+  const response=await fetchWithRetry(url,request,job,control,"des sous-titres");
   if(!response.ok)throw new Error("Sous-titres inaccessibles (HTTP "+response.status+").");
   const body=await response.text();
   if(new TextEncoder().encode(body).byteLength>maxFileBytes)throw new Error("Sous-titres supérieurs à la limite configurée.");
