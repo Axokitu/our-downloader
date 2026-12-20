@@ -14,7 +14,7 @@
     if(isUiOrInitAsset(url))return undefined;
     if(mime.includes("mpegurl")||path.endsWith(".m3u8"))return "hls";
     if(mime.includes("dash+xml")||path.endsWith(".mpd"))return "dash";
-    if(mime.includes("text/vtt")||mime.includes("subrip")||mime.includes("ttml")||/\\.(vtt|srt|ass|ssa|ttml|dfxp)$/.test(path))return "subtitle";
+    if(mime.includes("text/vtt")||mime.includes("subrip")||mime.includes("ttml")||/\.(vtt|srt|ass|ssa|ttml|dfxp)$/.test(path))return "subtitle";
     if(mime.startsWith("video/")||/\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(path))return "video";
     if(mime.startsWith("audio/")||/\.(mp3|m4a|aac|ogg|opus|wav|flac)$/.test(path))return "audio";
     return undefined;
