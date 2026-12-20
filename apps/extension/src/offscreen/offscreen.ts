@@ -1,14 +1,10 @@
 import {loadHlsMediaPlaylist} from "../background/hls";
-interface Job {jobId:string;videoUrl:string;audioUrl?:string;title:string;fileSuffix?:"video"|"flux"}
-interface DownloadSettings {maxFileSizeMB:number}
-const SETTINGS_KEY="hlsDownloadSettings";
-const DEFAULT_MAX_FILE_SIZE_MB=512;
+interface Job {jobId:string;videoUrl:string;audioUrl?:string;title:string;fileSuffix?:"video"|"flux";maxFileSizeMB?:number}
+
 function safeName(value:string):string{return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\s+/g," ").replace(/\.(m3u8|mp4|ts)$/i,"").slice(0,100)||"media";}
 function report(job:Job,progress:number,message:string):void{void chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_PROGRESS",jobId:job.jobId,title:job.title,progress,message});}
-async function getMaxFileBytes():Promise<number>{
-  const data=await chrome.storage.local.get(SETTINGS_KEY);
-  const settings={maxFileSizeMB:DEFAULT_MAX_FILE_SIZE_MB,...(data[SETTINGS_KEY] as Partial<DownloadSettings>|undefined)};
-  const mb=Math.max(50,Math.min(4096,Number(settings.maxFileSizeMB)||DEFAULT_MAX_FILE_SIZE_MB));
+function getMaxFileBytes(job:Job):number{
+  const mb=Math.max(50,Math.min(4096,Number(job.maxFileSizeMB)||512));
   return mb*1024*1024;
 }
 async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number):Promise<Uint8Array>{
@@ -57,7 +53,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   const job=message.job as Job;sendResponse({ok:true});
   void (async()=>{
     try{
-      const maxFileBytes=await getMaxFileBytes();
+      const maxFileBytes=getMaxFileBytes(job);
       const video=await loadHlsMediaPlaylist(job.videoUrl);
       if(!video.ended)throw new Error("Flux en direct : seuls les flux terminés sont pris en charge.");
       const audio=job.audioUrl?await loadHlsMediaPlaylist(job.audioUrl):undefined;
