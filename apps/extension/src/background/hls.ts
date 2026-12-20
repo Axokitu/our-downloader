@@ -87,7 +87,7 @@ export interface HlsMediaPlaylist {
 }
 export async function loadHlsMediaPlaylist(rawUrl:string,pageUrl?:string):Promise<HlsMediaPlaylist>{
   const request:RequestInit={credentials:"include",redirect:"follow",headers:{Accept:"application/vnd.apple.mpegurl, application/x-mpegURL, text/plain"}};
-  if(pageUrl&&/^https?:\\/\\//i.test(pageUrl))request.referrer=pageUrl;
+  if(pageUrl){try{const protocol=new URL(pageUrl).protocol;if(protocol==="http:"||protocol==="https:")request.referrer=pageUrl;}catch{/* Ignore an invalid source-page URL. */}}
   let response:Response;
   try{response=await fetch(rawUrl,request);}
   catch(error){throw new Error("Impossible de lire la playlist HLS sur "+new URL(rawUrl).host+" : le navigateur ou le serveur a bloqué la requête (CORS, session ou référent). "+(error instanceof Error?error.message:""));}
