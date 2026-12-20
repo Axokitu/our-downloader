@@ -7,9 +7,21 @@ const KEY="mediaCandidates";
 const LIMIT=200;
 let writeQueue:Promise<void>=Promise.resolve();
 
+function pathnameOf(rawUrl:string):string {
+  try { return new URL(rawUrl).pathname.toLowerCase(); }
+  catch { return rawUrl.toLowerCase().split("?")[0].split("#")[0]; }
+}
+function isTechnicalAsset(url:string):boolean {
+  const name=pathnameOf(url).split("/").pop()??"";
+  // ISO-BMFF initialization fragments are not standalone playable videos.
+  if (/^(init|initialization|bootstrap)[-_]/i.test(name)) return true;
+  // Common UI sound effects should not appear as downloadable page media.
+  if (/^(open|close|success|failure|error|warning|no[_-]?input|notification|click|hover|confirm)([-_.]|$)/i.test(name)) return true;
+  return false;
+}
 function classify(url:string,mime:string):MediaKind {
   const type=mime.toLowerCase().split(";")[0].trim();
-  const path=url.toLowerCase().split("?")[0].split("#")[0];
+  const path=pathnameOf(url);
   if(type.includes("mpegurl")||type.includes("vnd.apple.mpegurl")||path.endsWith(".m3u8"))return "hls";
   if(type.includes("dash+xml")||path.endsWith(".mpd"))return "dash";
   if(type.startsWith("video/")||/\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(path))return "video";
@@ -28,7 +40,6 @@ async function storeNow(candidate:MediaCandidate):Promise<void>{
   await chrome.action.setBadgeText({tabId:candidate.tabId,text:String(Math.min(current.length+1,99))});
   await chrome.action.setBadgeBackgroundColor({tabId:candidate.tabId,color:"#2563eb"});
 }
-// Serialize read-modify-write operations: simultaneous network responses must not overwrite each other.
 function store(candidate:MediaCandidate):Promise<void>{
   const operation=writeQueue.then(()=>storeNow(candidate));
   writeQueue=operation.catch(()=>undefined);
@@ -43,17 +54,19 @@ function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):
   const headers=details.responseHeaders??[];
   const mime=headers.find(x=>x.name.toLowerCase()==="content-type")?.value??"";
   const kind=classify(details.url,mime);
-  if(kind==="unknown"||/\.(ts|m4s|cmfv|cmfa)$/.test(details.url.toLowerCase().split("?")[0]))return;
+  if(kind==="unknown"||isTechnicalAsset(details.url)||/\.(ts|m4s|cmfv|cmfa)$/.test(pathnameOf(details.url)))return;
   const length=headers.find(x=>x.name.toLowerCase()==="content-length")?.value;
+  const size=length&&/^\d+$/.test(length)?Number(length):undefined;
+  // Tiny sound files are commonly player/UI effects, not the media being watched.
+  if(kind==="audio"&&size!==undefined&&size<12*1024)return;
   void store({id:idFor(details.url),tabId:details.tabId,url:details.url,kind,mimeType:mime,
-    size:length&&/^\d+$/.test(length)?Number(length):undefined,
-    title:details.url.split("/").pop()?.split("?")[0]||"Média sans nom",source:"network",seenAt:Date.now()});
+    size,title:pathnameOf(details.url).split("/").pop()||"Média sans nom",source:"network",seenAt:Date.now()});
 }
 export async function addPageCandidates(tabId:number,items:Array<{url:string;kind:MediaKind;mimeType?:string;title?:string}>):Promise<void>{
   for(const item of items.slice(0,LIMIT)){
-    if(!/^https?:\/\//i.test(item.url))continue;
+    if(!/^https?:\/\//i.test(item.url)||isTechnicalAsset(item.url))continue;
     await store({id:idFor(item.url),tabId,url:item.url,kind:item.kind,mimeType:item.mimeType??"",
-      title:item.title??item.url.split("/").pop()??"Média",source:"page",seenAt:Date.now()});
+      title:item.title??pathnameOf(item.url).split("/").pop()??"Média",source:"page",seenAt:Date.now()});
   }
 }
 export async function getCandidates(tabId?:number):Promise<MediaCandidate[]>{
