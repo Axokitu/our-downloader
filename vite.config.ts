@@ -11,6 +11,7 @@ export default defineConfig({
       input: {
         popup: resolve(root, "popup/index.html"),
         manager: resolve(root, "manager/index.html"),
+        offscreen: resolve(root, "offscreen/index.html"),
         "service-worker": resolve(root, "background/service-worker.ts"),
         "page-scanner": resolve(root, "content/page-scanner.ts")
       },
