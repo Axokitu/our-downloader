@@ -10,6 +10,7 @@ const count=document.querySelector<HTMLElement>("#count")!;
 const pageLabel=document.querySelector<HTMLElement>("#page-label")!;
 const jobsList=document.querySelector<HTMLElement>("#download-jobs")!;
 let activeTabId:number|undefined;
+let activePageTitle="";
 function renderJobs(jobs:DownloadJob[]):void{
   jobsList.replaceChildren();
   if(!jobs.length){const empty=document.createElement("p");empty.className="empty";empty.textContent="Aucun téléchargement HLS pour le moment.";jobsList.append(empty);return;}
@@ -91,10 +92,10 @@ async function inspectHls(url:string,title:string,row:HTMLElement):Promise<void>
     if(result.variants.length){
       const videoSelect=addSelect(details,"Résolution vidéo",result.variants.map((v,i)=>({value:String(i),label:[v.label,v.bandwidth?Math.round(v.bandwidth/1000)+" kb/s":undefined,v.videoCodec].filter(Boolean).join(" — ")})));
       const controlsHost=document.createElement("div");details.append(controlsHost);
-      const renderControls=()=>{controlsHost.replaceChildren();const variant=result.variants[Number(videoSelect.value)];addDownloadControls(controlsHost,title+" "+variant.label,variant.url,result.audioTracks,variant.audioGroup,"video");};
+      const renderControls=()=>{controlsHost.replaceChildren();const variant=result.variants[Number(videoSelect.value)];addDownloadControls(controlsHost,(activePageTitle||title)+" "+variant.label,variant.url,result.audioTracks,variant.audioGroup,"video");};
       videoSelect.addEventListener("change",renderControls);renderControls();
     }else if(result.type==="media"){
-      addDownloadControls(details,title,url,[],undefined,"flux");
+      addDownloadControls(details,activePageTitle||title,url,[],undefined,"flux");
       if(result.segmentCount!==undefined){const p=document.createElement("p");p.textContent=`${result.segmentCount} segments · ${Math.round(result.durationSeconds??0)} s`;details.append(p);}
     }
     if(result.audioTracks.length){
@@ -122,5 +123,5 @@ async function scan():Promise<void>{
 scanButton.addEventListener("click",()=>{void scan();});
 clearButton.addEventListener("click",()=>{void clearCurrentTab();});
 document.querySelector<HTMLButtonElement>("#open-manager")!.addEventListener("click",()=>{void chrome.tabs.create({url:chrome.runtime.getURL("manager/index.html")});});
-void chrome.tabs.query({active:true,currentWindow:true}).then(([tab])=>{activeTabId=tab?.id;pageLabel.textContent=tab?.title?tab.title.slice(0,60):"Analyse des médias de la page";return refresh();});
+void chrome.tabs.query({active:true,currentWindow:true}).then(([tab])=>{activeTabId=tab?.id;activePageTitle=tab?.title?.trim()||"";pageLabel.textContent=tab?.title?tab.title.slice(0,60):"Analyse des médias de la page";return refresh();});
 void refreshJobs();
