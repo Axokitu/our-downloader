@@ -172,9 +172,13 @@ async function inspectHls(url:string,title:string,row:HTMLElement):Promise<void>
     const diagnosticLine=document.createElement("p");
     diagnosticLine.className="download-note";
     diagnosticLine.textContent=diagnostic.ok
-      ?"Diagnostic page : playlist et premier segment accessibles (HTTP "+(diagnostic.status??"OK")+")."
-      :"Diagnostic page : échec à l'étape "+diagnostic.stage+" — "+diagnostic.detail;
+      ?"Test complémentaire depuis la page web : playlist et premier segment accessibles (HTTP "+(diagnostic.status??"OK")+")."
+      :"Test complémentaire depuis la page web : accès non confirmé à l'étape "+diagnostic.stage+" — "+diagnostic.detail;
     details.append(diagnosticLine);
+    const diagnosticNote=document.createElement("p");
+    diagnosticNote.className="download-note";
+    diagnosticNote.textContent="Ce test utilise le contexte de la page et ses règles CORS. Un échec ici ne signifie pas que le téléchargement est impossible : Our Downloader utilise un contexte distinct pour récupérer les médias.";
+    details.append(diagnosticNote);
     const message=document.createElement("p");message.textContent=result.message;details.append(message);
     if(result.type==="encrypted"||!result.ok)return;
     if(result.variants.length){
