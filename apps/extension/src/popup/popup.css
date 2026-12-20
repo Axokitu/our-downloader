@@ -1,8 +1,8 @@
 :root{color-scheme:dark;--bg:#0b1220;--surface:#121d2e;--surface-raised:#172438;--line:#26364d;--text:#edf3ff;--muted:#91a1b8;--accent:#7c9cff;--accent-strong:#5278f4;--green:#57d6a0;--danger:#ff8c9a}
 *{box-sizing:border-box}
-body{margin:0;width:390px;min-height:320px;background:radial-gradient(ellipse at 12% -12%,rgba(83,119,244,.2),transparent 42%),var(--bg);color:var(--text);font:13px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{margin:0;width:390px;max-width:390px;min-width:390px;min-height:320px;overflow-x:hidden;background:radial-gradient(ellipse at 12% -12%,rgba(83,119,244,.2),transparent 42%),var(--bg);color:var(--text);font:13px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 button{font:inherit}
-.popup{padding:19px 18px 14px}
+.popup{width:100%;min-width:0;max-width:100%;padding:19px 18px 14px;overflow-x:hidden}
 .app-header{display:flex;align-items:center;gap:12px;margin-bottom:19px}
 .brand-mark{display:grid;place-items:center;flex:0 0 46px;width:46px;height:46px;border:1px solid rgba(160,183,255,.32);border-radius:15px;background:linear-gradient(145deg,#718fff,#4b5fe0);box-shadow:0 8px 24px rgba(67,94,219,.28);color:white;font-size:15px;font-weight:850;letter-spacing:-.06em}
 .brand-copy{min-width:0;flex:1}
@@ -27,9 +27,9 @@ h1{font-size:17px;font-weight:760;letter-spacing:-.035em;line-height:1.25}
 .clear-button:hover:not(:disabled){border-color:var(--line);background:rgba(255,255,255,.04);color:var(--text)}
 .clear-button:disabled{opacity:.35;cursor:default}
 .media-list,.jobs-list{display:grid}
-.media-item{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 0;border-top:1px solid rgba(129,151,184,.13)}
-.media-info{display:grid;min-width:0;flex:1;gap:3px}
-.media-info strong,.job-top strong{overflow:hidden;color:#e5edfc;font-size:11px;font-weight:650;text-overflow:ellipsis;white-space:nowrap}
+.media-item{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;width:100%;min-width:0;padding:10px 0;border-top:1px solid rgba(129,151,184,.13)}
+.media-info{display:grid;width:0;min-width:0;max-width:100%;flex:1 1 0;gap:3px}
+.media-info strong,.job-top strong{display:block;min-width:0;max-width:100%;overflow:hidden;color:#e5edfc;font-size:11px;font-weight:650;text-overflow:ellipsis;white-space:nowrap}
 .media-info span,.tag{color:var(--muted);font-size:10px}
 .download{flex:0 0 auto;padding:6px 10px;border:1px solid rgba(124,156,255,.25);border-radius:7px;background:rgba(100,136,255,.13);color:#b9caff;font-size:10px;font-weight:750;cursor:pointer;transition:background .15s}
 .download:hover{background:rgba(100,136,255,.24)}
@@ -54,8 +54,8 @@ footer{display:flex;align-items:center;gap:7px;margin-top:12px;padding:11px 2px 
 .text-button:hover{color:white}
 .jobs-section{margin-top:12px}
 .job-item{display:grid;gap:6px;padding:9px 0;border-top:1px solid rgba(129,151,184,.13)}
-.job-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.job-top span{flex:0 0 auto;color:#aab8cf;font-size:10px}
+.job-top{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:10px}
+.job-top strong{flex:1 1 0}\n.job-top span{flex:0 0 auto;color:#aab8cf;font-size:10px}
 .job-item .progress-track{height:5px}
 .job-item .progress-label{overflow-wrap:anywhere}
 .job-actions{display:flex;gap:7px}
