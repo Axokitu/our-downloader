@@ -17,6 +17,8 @@ interface Job {
 }
 interface DownloadedPlaylist {data:Uint8Array;extension:"mp4"|"ts"}
 interface DownloadedSubtitle {data:Uint8Array;extension:"vtt"|"srt"}
+interface JobControl {paused:boolean;cancelled:boolean;progress:number;phase:"download"|"mux";resume?:()=>void;abortController:AbortController}
+const activeJobs=new Map<string,JobControl>();
 
 let ffmpegInstance:FFmpeg|undefined;
 let ffmpegLoading:Promise<FFmpeg>|undefined;
@@ -25,8 +27,13 @@ let lastFfmpegLog="";
 function safeName(value:string):string{
   return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\s+/g," ").replace(/\.(m3u8|mp4|ts)$/i,"").slice(0,100)||"media";
 }
-function report(job:Job,progress:number,message:string):void{
-  void chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_PROGRESS",jobId:job.jobId,title:job.title,progress,message});
+function report(job:Job,progress:number,message:string,status?:"running"|"paused"|"cancelled"|"complete"|"error"):void{
+  const control=activeJobs.get(job.jobId);if(control)control.progress=progress;
+  void chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_PROGRESS",jobId:job.jobId,title:job.title,progress,message,status});
+}
+async function waitForJob(job:Job,control:JobControl):Promise<void>{
+  while(control.paused&&!control.cancelled)await new Promise<void>(resolve=>{control.resume=resolve;});
+  if(control.cancelled)throw new Error("Téléchargement annulé.");
 }
 function getMaxFileBytes(job:Job):number{
   const mb=Math.max(50,Math.min(4096,Number(job.maxFileSizeMB)||512));
@@ -52,7 +59,7 @@ async function getFfmpeg():Promise<FFmpeg>{
   }
   return ffmpegLoading;
 }
-async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,pageUrl?:string):Promise<Uint8Array>{
+async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,pageUrl?:string,signal?:AbortSignal):Promise<Uint8Array>{
   const headers:Record<string,string>={};
   let expectedLength:number|undefined;
   if(range){
@@ -62,7 +69,7 @@ async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,
     const start=Number(match[2]);
     headers.Range="bytes="+start+"-"+(start+expectedLength-1);
   }
-  const request:RequestInit={credentials:"include",redirect:"follow",headers};
+  const request:RequestInit={credentials:"include",redirect:"follow",headers,signal};
   if(pageUrl){try{const protocol=new URL(pageUrl).protocol;if(protocol==="http:"||protocol==="https:")request.referrer=pageUrl;}catch{/* Ignore an invalid source-page URL. */}}
   let response:Response;
   try{response=await fetch(url,request);}
@@ -76,20 +83,22 @@ async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,
   if(expectedLength!==undefined&&buffer.byteLength!==expectedLength)throw new Error("Réponse partielle inattendue pour un segment.");
   return new Uint8Array(buffer);
 }
-async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:number,total:number)=>void,pageUrl?:string):Promise<DownloadedPlaylist>{
+async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:number,total:number)=>void,pageUrl:string|undefined,job:Job,control:JobControl):Promise<DownloadedPlaylist>{
   const playlist=await loadHlsMediaPlaylist(url,pageUrl);
   if(!playlist.ended)throw new Error("Flux en direct : seuls les flux terminés (VOD) sont pris en charge.");
   const parts:Uint8Array[]=[];
   let totalBytes=0;
   let done=0;
   if(playlist.initMap){
-    const init=await fetchBytes(playlist.initMap.url,playlist.initMap.range,maxFileBytes,pageUrl);
+    await waitForJob(job,control);
+    const init=await fetchBytes(playlist.initMap.url,playlist.initMap.range,maxFileBytes,pageUrl,control.abortController.signal);
     totalBytes+=init.byteLength;
     if(totalBytes>maxFileBytes)throw new Error("La taille dépasse la limite configurée.");
     parts.push(init);
   }
   for(const segment of playlist.segments){
-    const data=await fetchBytes(segment.url,segment.range,maxFileBytes-totalBytes,pageUrl);
+    await waitForJob(job,control);
+    const data=await fetchBytes(segment.url,segment.range,maxFileBytes-totalBytes,pageUrl,control.abortController.signal);
     totalBytes+=data.byteLength;
     if(totalBytes>maxFileBytes)throw new Error("La taille dépasse la limite configurée.");
     parts.push(data);
@@ -101,8 +110,9 @@ async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:
   for(const part of parts){merged.set(part,offset);offset+=part.byteLength;}
   return {data:merged,extension:playlist.initMap?"mp4":"ts"};
 }
-async function downloadSubtitle(url:string,maxFileBytes:number,pageUrl?:string):Promise<DownloadedSubtitle>{
-  const request:RequestInit={credentials:"include",redirect:"follow"};
+async function downloadSubtitle(url:string,maxFileBytes:number,pageUrl:string|undefined,job:Job,control:JobControl):Promise<DownloadedSubtitle>{
+  await waitForJob(job,control);
+  const request:RequestInit={credentials:"include",redirect:"follow",signal:control.abortController.signal};
   if(pageUrl){try{const protocol=new URL(pageUrl).protocol;if(protocol==="http:"||protocol==="https:")request.referrer=pageUrl;}catch{/* Ignore an invalid source-page URL. */}}
   let response:Response;
   try{response=await fetch(url,request);}
@@ -116,7 +126,8 @@ async function downloadSubtitle(url:string,maxFileBytes:number,pageUrl?:string):
     const chunks:string[]=[];
     let bytes=0;
     for(const segment of playlist.segments){
-      const data=await fetchBytes(segment.url,segment.range,maxFileBytes-bytes,pageUrl);
+      await waitForJob(job,control);
+      const data=await fetchBytes(segment.url,segment.range,maxFileBytes-bytes,pageUrl,control.abortController.signal);
       bytes+=data.byteLength;
       if(bytes>maxFileBytes)throw new Error("Sous-titres supérieurs à la limite configurée.");
       let part=new TextDecoder().decode(data).replace(/^\uFEFF/,"").trim();
@@ -189,12 +200,28 @@ async function muxMedia(job:Job,video:DownloadedPlaylist,audio:DownloadedPlaylis
   }
 }
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
+  if(message?.type==="OFFSCREEN_HLS_CONTROL"){
+    const control=activeJobs.get(String(message.jobId));
+    if(!control)return;
+    const job=message.job as Job|undefined;
+    if(message.action==="pause"&&control.phase==="download"&&!control.cancelled){control.paused=true;if(job)report(job,control.progress,"En pause…","paused");}
+    else if(message.action==="resume"&&control.paused&&!control.cancelled){control.paused=false;control.resume?.();control.resume=undefined;if(job)report(job,control.progress,"Reprise du téléchargement…","running");}
+    else if(message.action==="cancel"){
+      control.cancelled=true;control.paused=false;control.resume?.();control.resume=undefined;control.abortController.abort();
+      if(control.phase==="mux"){try{ffmpegInstance?.terminate();}catch{}ffmpegInstance=undefined;ffmpegLoading=undefined;}
+      if(job)report(job,control.progress,"Téléchargement annulé.","cancelled");
+    }
+    return;
+  }
   if(message?.type!=="OFFSCREEN_HLS_START")return;
   const job=message.job as Job;
+  const control:JobControl={paused:false,cancelled:false,progress:0,phase:"download",abortController:new AbortController()};
+  activeJobs.set(job.jobId,control);
   sendResponse({ok:true});
   void (async()=>{
     try{
       const maxFileBytes=getMaxFileBytes(job);
+      await waitForJob(job,control);
       const videoPlaylist=await loadHlsMediaPlaylist(job.videoUrl,job.pageUrl);
       if(!videoPlaylist.ended)throw new Error("Flux en direct : seuls les flux terminés sont pris en charge.");
       const audioPlaylist=job.audioUrl?await loadHlsMediaPlaylist(job.audioUrl,job.pageUrl):undefined;
@@ -205,23 +232,25 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
       let downloadedBytes=0;
       const video=await downloadPlaylist(job.videoUrl,maxFileBytes,(done,total)=>{
         report(job,Math.round(5+done/Math.max(total,1)*40),"Téléchargement vidéo…");
-      },job.pageUrl);
+      },job.pageUrl,job,control);
       downloadedBytes+=video.data.byteLength;
       if(downloadedBytes>maxFileBytes)throw new Error("La taille cumulée dépasse la limite configurée.");
       let audio:DownloadedPlaylist|undefined;
       if(job.audioUrl){
         audio=await downloadPlaylist(job.audioUrl,maxFileBytes-downloadedBytes,(done,total)=>{
           report(job,Math.round(48+done/Math.max(total,1)*27),"Téléchargement audio…");
-        },job.pageUrl);
+        },job.pageUrl,job,control);
         downloadedBytes+=audio.data.byteLength;
       }
       let subtitle:DownloadedSubtitle|undefined;
       if(job.subtitleUrl){
         report(job,78,"Téléchargement des sous-titres…");
-        subtitle=await downloadSubtitle(job.subtitleUrl,maxFileBytes-downloadedBytes,job.pageUrl);
+        subtitle=await downloadSubtitle(job.subtitleUrl,maxFileBytes-downloadedBytes,job.pageUrl,job,control);
         downloadedBytes+=subtitle.data.byteLength;
       }
       if(downloadedBytes>maxFileBytes)throw new Error("La taille cumulée des pistes dépasse la limite configurée de "+Math.round(maxFileBytes/1024/1024)+" Mo.");
+      await waitForJob(job,control);
+      control.phase="mux";
       try{await muxMedia(job,video,audio,subtitle,maxFileBytes);}
       catch(error){
         const detail=error instanceof Error?error.message:String(error);
@@ -231,9 +260,11 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
         }
         throw error;
       }
-      report(job,100,"Fichier MKV assemblé et transmis au navigateur.");
+      if(control.cancelled)throw new Error("Téléchargement annulé.");
+      report(job,100,"Fichier MKV assemblé et transmis au navigateur.","complete");
     }catch(error){
-      report(job,0,error instanceof Error?error.message:"Échec de l'assemblage HLS.");
-    }
+      if(control.cancelled)report(job,control.progress,"Téléchargement annulé.","cancelled");
+      else report(job,0,error instanceof Error?error.message:"Échec de l'assemblage HLS.","error");
+    }finally{activeJobs.delete(job.jobId);}
   })();
 });
