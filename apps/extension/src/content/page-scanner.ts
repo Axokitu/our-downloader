@@ -1,8 +1,9 @@
 (() => {
-  type Found={url:string;kind:"video"|"audio"|"hls";mimeType?:string;title?:string};
+  type Found={url:string;kind:"video"|"audio"|"hls"|"dash";mimeType?:string;title?:string};
   function kindOf(url:string,type=""):Found["kind"]|undefined{
     const path=url.toLowerCase().split("?")[0],mime=type.toLowerCase();
     if(mime.includes("mpegurl")||path.endsWith(".m3u8"))return "hls";
+    if(mime.includes("dash+xml")||path.endsWith(".mpd"))return "dash";
     if(mime.startsWith("video/")||/\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(path))return "video";
     if(mime.startsWith("audio/")||/\.(mp3|m4a|aac|ogg|opus|wav|flac)$/.test(path))return "audio";
     return undefined;
