@@ -10,7 +10,7 @@ async function fetchBytes(url:string,range?:string):Promise<Uint8Array>{
     const match=/^(\d+)@(\d+)$/.exec(range);
     if(!match)throw new Error("Plage d'octets invalide ou décalage absent.");
     expectedLength=Number(match[1]);const start=Number(match[2]);
-    headers.Range=\`bytes=\${start}-\${start+expectedLength-1}\`;
+    headers.Range="bytes="+start+"-"+(start+expectedLength-1);
   }
   const response=await fetch(url,{credentials:"omit",redirect:"follow",headers});
   if(!response.ok)throw new Error("Un segment est inaccessible (HTTP "+response.status+").");
