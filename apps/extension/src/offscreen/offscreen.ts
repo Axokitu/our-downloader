@@ -17,7 +17,7 @@ interface Job {
 }
 interface DownloadedPlaylist {data:Uint8Array;extension:"mp4"|"ts"}
 interface DownloadedSubtitle {data:Uint8Array;extension:"vtt"|"srt"}
-interface JobControl {paused:boolean;cancelled:boolean;progress:number;phase:"download"|"mux";resume?:()=>void;abortController:AbortController}
+interface JobControl {job:Job;paused:boolean;cancelled:boolean;progress:number;phase:"download"|"mux";resume?:()=>void;abortController:AbortController}
 const activeJobs=new Map<string,JobControl>();
 
 let ffmpegInstance:FFmpeg|undefined;
@@ -203,7 +203,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   if(message?.type==="OFFSCREEN_HLS_CONTROL"){
     const control=activeJobs.get(String(message.jobId));
     if(!control)return;
-    const job=message.job as Job|undefined;
+    const job=control.job;
     if(message.action==="pause"&&control.phase==="download"&&!control.cancelled){control.paused=true;if(job)report(job,control.progress,"En pause…","paused");}
     else if(message.action==="resume"&&control.paused&&!control.cancelled){control.paused=false;control.resume?.();control.resume=undefined;if(job)report(job,control.progress,"Reprise du téléchargement…","running");}
     else if(message.action==="cancel"){
@@ -215,7 +215,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   }
   if(message?.type!=="OFFSCREEN_HLS_START")return;
   const job=message.job as Job;
-  const control:JobControl={paused:false,cancelled:false,progress:0,phase:"download",abortController:new AbortController()};
+  const control:JobControl={job,paused:false,cancelled:false,progress:0,phase:"download",abortController:new AbortController()};
   activeJobs.set(job.jobId,control);
   sendResponse({ok:true});
   void (async()=>{
