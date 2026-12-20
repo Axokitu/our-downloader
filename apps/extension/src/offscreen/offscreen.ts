@@ -17,7 +17,7 @@ interface Job {
 }
 interface DownloadedPlaylist {data:Uint8Array;extension:"mp4"|"ts"}
 interface DownloadedSubtitle {data:Uint8Array;extension:"vtt"|"srt"}
-interface JobControl {job:Job;paused:boolean;cancelled:boolean;progress:number;phase:"download"|"mux";resume?:()=>void;abortController:AbortController}
+interface JobControl {job:Job;paused:boolean;cancelled:boolean;progress:number;phase:"download"|"mux";downloadedBytes:number;startedAt:number;resume?:()=>void;abortController:AbortController}
 const activeJobs=new Map<string,JobControl>();
 
 let ffmpegInstance:FFmpeg|undefined;
@@ -28,8 +28,18 @@ function safeName(value:string):string{
   return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\s+/g," ").replace(/\.(m3u8|mp4|ts)$/i,"").slice(0,100)||"media";
 }
 function report(job:Job,progress:number,message:string,status?:"running"|"paused"|"cancelled"|"complete"|"error"):void{
-  const control=activeJobs.get(job.jobId);if(control)control.progress=progress;
-  void chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_PROGRESS",jobId:job.jobId,title:job.title,progress,message,status});
+  const control=activeJobs.get(job.jobId);
+  let details="";
+  if(control){
+    control.progress=progress;
+    if(control.downloadedBytes>0){
+      const mb=control.downloadedBytes/1024/1024;
+      const seconds=Math.max((Date.now()-control.startedAt)/1000,0.5);
+      const speed=control.downloadedBytes/seconds/1024/1024;
+      details=" · "+mb.toFixed(1)+" Mo transférés · "+speed.toFixed(2)+" Mo/s";
+    }
+  }
+  void chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_PROGRESS",jobId:job.jobId,title:job.title,progress,message:message+details,status,downloadedBytes:control?.downloadedBytes??0});
 }
 async function waitForJob(job:Job,control:JobControl):Promise<void>{
   while(control.paused&&!control.cancelled)await new Promise<void>(resolve=>{control.resume=resolve;});
@@ -83,7 +93,7 @@ async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,
   if(expectedLength!==undefined&&buffer.byteLength!==expectedLength)throw new Error("Réponse partielle inattendue pour un segment.");
   return new Uint8Array(buffer);
 }
-async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:number,total:number)=>void,pageUrl:string|undefined,job:Job,control:JobControl):Promise<DownloadedPlaylist>{
+async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:number,total:number,bytes:number)=>void,pageUrl:string|undefined,job:Job,control:JobControl):Promise<DownloadedPlaylist>{
   const playlist=await loadHlsMediaPlaylist(url,pageUrl);
   if(!playlist.ended)throw new Error("Flux en direct : seuls les flux terminés (VOD) sont pris en charge.");
   const parts:Uint8Array[]=[];
@@ -103,7 +113,7 @@ async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:
     if(totalBytes>maxFileBytes)throw new Error("La taille dépasse la limite configurée.");
     parts.push(data);
     done++;
-    onProgress(done,playlist.segments.length);
+    onProgress(done,playlist.segments.length,totalBytes);
   }
   const merged=new Uint8Array(totalBytes);
   let offset=0;
@@ -215,7 +225,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   }
   if(message?.type!=="OFFSCREEN_HLS_START")return;
   const job=message.job as Job;
-  const control:JobControl={job,paused:false,cancelled:false,progress:0,phase:"download",abortController:new AbortController()};
+  const control:JobControl={job,paused:false,cancelled:false,progress:0,phase:"download",downloadedBytes:0,startedAt:Date.now(),abortController:new AbortController()};
   activeJobs.set(job.jobId,control);
   sendResponse({ok:true});
   void (async()=>{
@@ -230,14 +240,16 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
       if(totalSegments>5000)throw new Error("Trop de segments pour un seul téléchargement.");
       report(job,2,"Préparation des playlists…");
       let downloadedBytes=0;
-      const video=await downloadPlaylist(job.videoUrl,maxFileBytes,(done,total)=>{
+      const video=await downloadPlaylist(job.videoUrl,maxFileBytes,(done,total,bytes)=>{
+        control.downloadedBytes=bytes;
         report(job,Math.round(5+done/Math.max(total,1)*40),"Téléchargement vidéo…");
       },job.pageUrl,job,control);
       downloadedBytes+=video.data.byteLength;
       if(downloadedBytes>maxFileBytes)throw new Error("La taille cumulée dépasse la limite configurée.");
       let audio:DownloadedPlaylist|undefined;
       if(job.audioUrl){
-        audio=await downloadPlaylist(job.audioUrl,maxFileBytes-downloadedBytes,(done,total)=>{
+        audio=await downloadPlaylist(job.audioUrl,maxFileBytes-downloadedBytes,(done,total,bytes)=>{
+          control.downloadedBytes=downloadedBytes+bytes;
           report(job,Math.round(48+done/Math.max(total,1)*27),"Téléchargement audio…");
         },job.pageUrl,job,control);
         downloadedBytes+=audio.data.byteLength;
@@ -247,6 +259,8 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
         report(job,78,"Téléchargement des sous-titres…");
         subtitle=await downloadSubtitle(job.subtitleUrl,maxFileBytes-downloadedBytes,job.pageUrl,job,control);
         downloadedBytes+=subtitle.data.byteLength;
+        control.downloadedBytes=downloadedBytes;
+        report(job,80,"Sous-titres récupérés.");
       }
       if(downloadedBytes>maxFileBytes)throw new Error("La taille cumulée des pistes dépasse la limite configurée de "+Math.round(maxFileBytes/1024/1024)+" Mo.");
       await waitForJob(job,control);
