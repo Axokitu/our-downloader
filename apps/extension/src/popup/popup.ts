@@ -110,13 +110,13 @@ async function diagnoseHlsFromPage(playlistUrl:string):Promise<PageHlsDiagnostic
       world:"MAIN",
       args:[playlistUrl],
       func:async(rawUrl:string)=>{
-        const read=async(url:string,stage:"playlist"|"segment")=>{
+        const read=async(url:string,stage:"playlist"|"segment"):Promise<{ok:true;status:number;body:string;responseUrl:string}|{ok:false;stage:"playlist"|"segment";status?:number;detail:string}>=>{
           let response:Response;
           try{response=await fetch(url,{method:"GET",credentials:"include",redirect:"follow",cache:"no-store",headers:{Accept:"application/vnd.apple.mpegurl, application/x-mpegURL, text/plain"}});}
           catch(error){return {ok:false,stage,detail:error instanceof Error?error.message:"Requête refusée par le navigateur."};}
           if(!response.ok){try{await response.body?.cancel();}catch{}return {ok:false,stage,status:response.status,detail:"Réponse HTTP "+response.status+"."};}
           const body=await response.text();
-          return {ok:true,stage,status:response.status,body,responseUrl:response.url};
+          return {ok:true,status:response.status,body,responseUrl:response.url};
         };
         const firstMediaResource=(body:string,base:string):string|undefined=>{
           const lines=body.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
@@ -141,14 +141,7 @@ async function diagnoseHlsFromPage(playlistUrl:string):Promise<PageHlsDiagnostic
             if(!playlist.ok)return {ok:false,stage:"playlist",status:playlist.status,detail:"Variante HLS : "+playlist.detail};
             body=playlist.body as string;base=playlist.responseUrl as string;
           }
-          const lines=body.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
-          const mapLine=lines.find(line=>line.startsWith("#EXT-X-MAP:"));
-          let segmentUrl:string|undefined;
-          if(mapLine){
-            const match=/URI="([^"]+)"/.exec(mapLine);
-            if(match)try{segmentUrl=new URL(match[1],base).href;}catch{}
-          }
-          if(!segmentUrl)segmentUrl=firstMediaResource(body,base);
+          const segmentUrl=firstMediaResource(body,base);
           if(!segmentUrl)return {ok:false,stage:"segment",detail:"Playlist lisible, mais aucun segment n'a été trouvé."};
           let response:Response;
           try{response=await fetch(segmentUrl,{method:"GET",credentials:"include",redirect:"follow",cache:"no-store",headers:{Range:"bytes=0-0"}});}
