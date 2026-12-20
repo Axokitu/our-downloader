@@ -1,20 +1,24 @@
-export type MediaKind = "video" | "audio" | "hls" | "unknown";
+export type MediaKind = "video" | "audio" | "hls" | "dash" | "unknown";
 export interface MediaCandidate {
   id:string; tabId:number; url:string; kind:MediaKind; mimeType:string;
   size?:number; title:string; source:"network"|"page"; seenAt:number;
 }
-const KEY = "mediaCandidates";
-const LIMIT = 200;
+const KEY="mediaCandidates";
+const LIMIT=200;
+let writeQueue:Promise<void>=Promise.resolve();
+
 function classify(url:string,mime:string):MediaKind {
   const type=mime.toLowerCase().split(";")[0].trim();
   const path=url.toLowerCase().split("?")[0].split("#")[0];
-  if(type.includes("mpegurl")||path.endsWith(".m3u8")) return "hls";
-  if(type.startsWith("video/")||/\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(path)) return "video";
-  if(type.startsWith("audio/")||/\.(mp3|m4a|aac|ogg|opus|wav|flac)$/.test(path)) return "audio";
+  if(type.includes("mpegurl")||type.includes("vnd.apple.mpegurl")||path.endsWith(".m3u8"))return "hls";
+  if(type.includes("dash+xml")||path.endsWith(".mpd"))return "dash";
+  if(type.startsWith("video/")||/\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(path))return "video";
+  if(type.startsWith("audio/")||/\.(mp3|m4a|aac|ogg|opus|wav|flac)$/.test(path))return "audio";
   return "unknown";
 }
 function idFor(url:string):string{return url.slice(0,240)+":"+url.length;}
-async function store(candidate:MediaCandidate):Promise<void>{
+
+async function storeNow(candidate:MediaCandidate):Promise<void>{
   const data=await chrome.storage.session.get(KEY);
   const all=(data[KEY] as MediaCandidate[]|undefined)??[];
   const unique=all.filter(x=>!(x.tabId===candidate.tabId&&x.url===candidate.url));
@@ -24,18 +28,26 @@ async function store(candidate:MediaCandidate):Promise<void>{
   await chrome.action.setBadgeText({tabId:candidate.tabId,text:String(Math.min(current.length+1,99))});
   await chrome.action.setBadgeBackgroundColor({tabId:candidate.tabId,color:"#2563eb"});
 }
+// Serialize read-modify-write operations: simultaneous network responses must not overwrite each other.
+function store(candidate:MediaCandidate):Promise<void>{
+  const operation=writeQueue.then(()=>storeNow(candidate));
+  writeQueue=operation.catch(()=>undefined);
+  return operation;
+}
 export function startMediaDetector():void{
-  chrome.webRequest.onHeadersReceived.addListener(details=>{
-    if(details.tabId<0)return;
-    const headers=details.responseHeaders??[];
-    const mime=headers.find(x=>x.name.toLowerCase()==="content-type")?.value??"";
-    const kind=classify(details.url,mime);
-    if(kind==="unknown"||/\.(ts|m4s|cmfv|cmfa)$/.test(details.url.toLowerCase().split("?")[0]))return;
-    const length=headers.find(x=>x.name.toLowerCase()==="content-length")?.value;
-    void store({id:idFor(details.url),tabId:details.tabId,url:details.url,kind,mimeType:mime,
-      size:length&&/^\d+$/.test(length)?Number(length):undefined,
-      title:details.url.split("/").pop()?.split("?")[0]||"Média sans nom",source:"network",seenAt:Date.now()});
-  },{urls:["http://*/*","https://*/*"]},["responseHeaders"]);
+  if(chrome.webRequest.onHeadersReceived.hasListener(onHeadersReceived))return;
+  chrome.webRequest.onHeadersReceived.addListener(onHeadersReceived,{urls:["http://*/*","https://*/*"]},["responseHeaders"]);
+}
+function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):void{
+  if(details.tabId<0)return;
+  const headers=details.responseHeaders??[];
+  const mime=headers.find(x=>x.name.toLowerCase()==="content-type")?.value??"";
+  const kind=classify(details.url,mime);
+  if(kind==="unknown"||/\.(ts|m4s|cmfv|cmfa)$/.test(details.url.toLowerCase().split("?")[0]))return;
+  const length=headers.find(x=>x.name.toLowerCase()==="content-length")?.value;
+  void store({id:idFor(details.url),tabId:details.tabId,url:details.url,kind,mimeType:mime,
+    size:length&&/^\d+$/.test(length)?Number(length):undefined,
+    title:details.url.split("/").pop()?.split("?")[0]||"Média sans nom",source:"network",seenAt:Date.now()});
 }
 export async function addPageCandidates(tabId:number,items:Array<{url:string;kind:MediaKind;mimeType?:string;title?:string}>):Promise<void>{
   for(const item of items.slice(0,LIMIT)){
@@ -45,11 +57,13 @@ export async function addPageCandidates(tabId:number,items:Array<{url:string;kin
   }
 }
 export async function getCandidates(tabId?:number):Promise<MediaCandidate[]>{
+  await writeQueue;
   const data=await chrome.storage.session.get(KEY);
   const all=(data[KEY] as MediaCandidate[]|undefined)??[];
   return tabId===undefined?all:all.filter(x=>x.tabId===tabId);
 }
 export async function clearCandidates(tabId?:number):Promise<void>{
+  await writeQueue;
   if(tabId===undefined){await chrome.storage.session.remove(KEY);return;}
   const all=await getCandidates();
   await chrome.storage.session.set({[KEY]:all.filter(x=>x.tabId!==tabId)});
