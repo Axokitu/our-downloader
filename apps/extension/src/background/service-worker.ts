@@ -40,7 +40,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
     void chrome.storage.local.get(SETTINGS_KEY).then(data=>sendResponse({settings:{...DEFAULT_SETTINGS,...data[SETTINGS_KEY]}}));return true;
   }
   if(message.type==="SAVE_HLS_SETTINGS"&&message.settings&&typeof message.settings.maxFileSizeMB==="number"){
-    const maxFileSizeMB=Math.max(50,Math.min(4096,Math.round(message.settings.maxFileSizeMB)));
+    const maxFileSizeMB=Math.max(1,Math.min(8192,Math.round(message.settings.maxFileSizeMB)));
     void chrome.storage.local.set({[SETTINGS_KEY]:{maxFileSizeMB}}).then(()=>sendResponse({ok:true,settings:{maxFileSizeMB}}));return true;
   }
   if(message.type==="HLS_DOWNLOAD_CONTROL"&&typeof message.jobId==="string"&&["pause","resume","cancel"].includes(message.action)){
