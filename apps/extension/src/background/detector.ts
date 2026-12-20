@@ -22,6 +22,14 @@ function isTechnicalAsset(url:string):boolean {
 function classify(url:string,mime:string):MediaKind {
   const type=mime.toLowerCase().split(";")[0].trim();
   const path=pathnameOf(url);
+  // YouTube adaptive streams use extensionless /videoplayback URLs on googlevideo hosts.
+  try {
+    const parsed=new URL(url);
+    if (/(^|\\.)googlevideo\\.com$/i.test(parsed.hostname) && /\\/videoplayback$/i.test(parsed.pathname)) {
+      const declaredMime=(parsed.searchParams.get("mime")??type).toLowerCase();
+      if (declaredMime.startsWith("video/") || declaredMime.startsWith("audio/")) return "dash";
+    }
+  } catch { /* Continue with ordinary URL/MIME classification. */ }
   if(type.includes("mpegurl")||type.includes("vnd.apple.mpegurl")||path.endsWith(".m3u8"))return "hls";
   if(type.includes("dash+xml")||path.endsWith(".mpd"))return "dash";
   if(type.includes("text/vtt")||type.includes("subrip")||type.includes("ttml")||/\.(vtt|srt|ass|ssa|ttml|dfxp)$/.test(path))return "subtitle";
@@ -60,8 +68,18 @@ function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):
   const size=length&&/^\d+$/.test(length)?Number(length):undefined;
   // Tiny sound files are commonly player/UI effects, not the media being watched.
   if(kind==="audio"&&size!==undefined&&size<12*1024)return;
+  let title=pathnameOf(details.url).split("/").pop()||"Média sans nom";
+  if(kind==="dash"){
+    try {
+      const parsed=new URL(details.url);
+      if (/(^|\\.)googlevideo\\.com$/i.test(parsed.hostname)) {
+        const declaredMime=(parsed.searchParams.get("mime")??mime).toLowerCase();
+        title="YouTube · "+(declaredMime.startsWith("audio/")?"flux audio adaptatif":"flux vidéo adaptatif");
+      }
+    } catch { /* Keep the fallback title. */ }
+  }
   void store({id:idFor(details.url),tabId:details.tabId,url:details.url,kind,mimeType:mime,
-    size,title:pathnameOf(details.url).split("/").pop()||"Média sans nom",source:"network",seenAt:Date.now()});
+    size,title,source:"network",seenAt:Date.now()});
 }
 export async function addPageCandidates(tabId:number,items:Array<{url:string;kind:MediaKind;mimeType?:string;title?:string}>):Promise<void>{
   for(const item of items.slice(0,LIMIT)){
