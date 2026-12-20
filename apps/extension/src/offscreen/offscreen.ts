@@ -224,7 +224,11 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
       if(downloadedBytes>maxFileBytes)throw new Error("La taille cumulée des pistes dépasse la limite configurée de "+Math.round(maxFileBytes/1024/1024)+" Mo.");
       try{await muxMedia(job,video,audio,subtitle,maxFileBytes);}
       catch(error){
-        if(error instanceof TypeError&&/fetch/i.test(error.message))throw new Error("Le moteur FFmpeg n'a pas pu être chargé localement. Vérifie que le dossier dist/vendor est présent après npm run build, puis recharge l'extension. Détail : "+error.message);
+        const detail=error instanceof Error?error.message:String(error);
+        if(/failed to fetch|networkerror|load failed/i.test(detail)){
+          const ffmpegDetail=lastFfmpegLog? " Dernier message FFmpeg : "+lastFfmpegLog.slice(-300):" Aucun message FFmpeg n'a été reçu.";
+          throw new Error("Échec du chargement ou de l'exécution du moteur FFmpeg local (étape d'assemblage). Vérifie que dist/vendor/ffmpeg/worker.js, dist/vendor/ffmpeg-core.js et dist/vendor/ffmpeg-core.wasm existent, puis reconstruis et recharge l'extension. Détail technique : "+detail+"."+ffmpegDetail);
+        }
         throw error;
       }
       report(job,100,"Fichier MKV assemblé et transmis au navigateur.");
