@@ -1,6 +1,6 @@
 import "./popup.css";
 import type {MediaCandidate} from "../background/detector";
-interface HlsResult {ok:boolean;type:string;message:string;variants:Array<{url:string;label:string;resolution?:string;bandwidth?:number;videoCodec?:string;audioCodec?:string;frameRate?:number}>;audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string}>;segmentCount?:number;durationSeconds?:number}
+interface HlsResult {ok:boolean;type:string;message:string;variants:Array<{url:string;label:string;resolution?:string;bandwidth?:number;videoCodec?:string;audioCodec?:string;frameRate?:number;audioGroup?:string}>;audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>;segmentCount?:number;durationSeconds?:number}
 const scanButton=document.querySelector<HTMLButtonElement>("#scan")!;
 const clearButton=document.querySelector<HTMLButtonElement>("#clear-media")!;
 const status=document.querySelector<HTMLElement>("#status")!;
@@ -22,46 +22,72 @@ function render(items:MediaCandidate[]):void{
       button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,saveAs:true}).catch(()=>{status.textContent="Téléchargement impossible : le site peut exiger une session ou protéger ce média.";});});row.append(button);
     }else if(item.kind==="hls"){
       const button=document.createElement("button");button.className="download";button.textContent="Analyser";
-      button.addEventListener("click",()=>{void inspectHls(item.url,row);});row.append(button);
+      button.addEventListener("click",()=>{void inspectHls(item.url,item.title,row);});row.append(button);
     }else{const tag=document.createElement("span");tag.className="tag";tag.textContent="Manifest DASH · analyse à venir";row.append(tag);}
     list.append(row);
   });
 }
-async function inspectHls(url:string,row:HTMLElement):Promise<void>{
+function addSelect(parent:HTMLElement,labelText:string,options:Array<{value:string;label:string}>):HTMLSelectElement{
+  const wrap=document.createElement("label");wrap.className="choice";wrap.textContent=labelText;
+  const select=document.createElement("select");options.forEach(option=>{const el=document.createElement("option");el.value=option.value;el.textContent=option.label;select.append(el);});
+  wrap.append(select);parent.append(wrap);return select;
+}
+function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>,variantGroup?:string):void{
+  const controls=document.createElement("div");controls.className="hls-controls";
+  const audioChoices=audioTracks.filter(t=>!variantGroup||!t.groupId||t.groupId===variantGroup);
+  let audioSelect:HTMLSelectElement|undefined;
+  if(audioChoices.length){
+    audioSelect=addSelect(controls,"Piste audio",[{value:"",label:"Audio intégré / ne pas télécharger séparément"},...audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")}))]);
+    const preferred=audioChoices.findIndex(t=>t.isDefault);if(preferred>=0)audioSelect.value=String(preferred);
+  }
+  const download=document.createElement("button");download.className="download hls-download";download.textContent="Télécharger";
+  const progress=document.createElement("div");progress.className="download-progress";progress.hidden=true;
+  const bar=document.createElement("div");bar.className="progress-track";const fill=document.createElement("div");fill.className="progress-fill";bar.append(fill);
+  const label=document.createElement("p");label.className="progress-label";progress.append(bar,label);
+  const jobId=crypto.randomUUID();
+  download.addEventListener("click",async()=>{
+    download.disabled=true;progress.hidden=false;fill.style.width="1%";label.textContent="Préparation…";
+    const selected=audioSelect?.value??"";
+    const track=selected!==""?audioChoices[Number(selected)]:undefined;
+    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,videoUrl,audioUrl:track?.url,title}}) as {ok:boolean;error?:string};
+    if(!result.ok){label.textContent=result.error??"Impossible de démarrer.";download.disabled=false;}
+  });
+  controls.append(download,progress);details.append(controls);
+  const listener=(message:{type?:string;jobId?:string;progress?:number;message?:string})=>{
+    if(message.type!=="HLS_DOWNLOAD_PROGRESS"||message.jobId!==jobId)return;
+    const value=message.progress??0;fill.style.width=value+"%";label.textContent=message.message??"Téléchargement…";
+    if(value===100||value===0)download.disabled=false;
+  };
+  chrome.runtime.onMessage.addListener(listener);
+}
+async function inspectHls(url:string,title:string,row:HTMLElement):Promise<void>{
   row.querySelector(".hls-details")?.remove();
   const details=document.createElement("div");details.className="hls-details";details.textContent="Lecture de la playlist…";row.append(details);
   try{
     const result=await chrome.runtime.sendMessage({type:"ANALYZE_HLS",url}) as HlsResult;
     details.replaceChildren();
     const message=document.createElement("p");message.textContent=result.message;details.append(message);
+    if(result.type==="encrypted"||!result.ok)return;
     if(result.variants.length){
-      const heading=document.createElement("strong");heading.textContent="Qualités vidéo";details.append(heading);
-      result.variants.forEach(v=>{
-        const p=document.createElement("p");
-        const codec=[v.videoCodec?"Vidéo "+v.videoCodec:undefined,v.audioCodec?"Audio "+v.audioCodec:undefined].filter(Boolean).join(" · ");
-        p.textContent=[v.label,v.bandwidth?Math.round(v.bandwidth/1000)+" kb/s":undefined,codec].filter(Boolean).join(" — ");
-        details.append(p);
-      });
+      const videoSelect=addSelect(details,"Résolution vidéo",result.variants.map((v,i)=>({value:String(i),label:[v.label,v.bandwidth?Math.round(v.bandwidth/1000)+" kb/s":undefined,v.videoCodec].filter(Boolean).join(" — ")})));
+      const controlsHost=document.createElement("div");details.append(controlsHost);
+      const renderControls=()=>{controlsHost.replaceChildren();const variant=result.variants[Number(videoSelect.value)];addDownloadControls(controlsHost,title,variant.url,result.audioTracks,variant.audioGroup);};
+      videoSelect.addEventListener("change",renderControls);renderControls();
+    }else if(result.type==="media"){
+      addDownloadControls(details,title,url,[]);
+      if(result.segmentCount!==undefined){const p=document.createElement("p");p.textContent=`${result.segmentCount} segments · ${Math.round(result.durationSeconds??0)} s`;details.append(p);}
     }
     if(result.audioTracks.length){
-      const heading=document.createElement("strong");heading.textContent="Pistes audio";details.append(heading);
-      result.audioTracks.forEach(a=>{const p=document.createElement("p");p.textContent=[a.name,a.language,a.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ");details.append(p);});
+      const heading=document.createElement("strong");heading.textContent="Pistes audio disponibles";details.append(heading);
+      result.audioTracks.forEach(a=>{const p=document.createElement("p");p.textContent=[a.name,a.language,a.isDefault?"Par défaut":undefined,a.url?"Piste séparée":"Audio intégré"].filter(Boolean).join(" · ");details.append(p);});
     }
-    if(result.segmentCount!==undefined){const p=document.createElement("p");p.textContent=`${result.segmentCount} segments · ${Math.round(result.durationSeconds??0)} s`;details.append(p);}
   }catch{details.textContent="Erreur lors de l'analyse de la playlist.";}
 }
 async function refresh():Promise<void>{const response=await chrome.runtime.sendMessage({type:"GET_MEDIA",tabId:activeTabId}) as {items:MediaCandidate[]};render(response.items??[]);}
 async function clearCurrentTab():Promise<void>{
-  if(activeTabId===undefined)return;
-  clearButton.disabled=true;
-  try{
-    await chrome.runtime.sendMessage({type:"CLEAR_MEDIA",tabId:activeTabId});
-    await refresh();
-    status.textContent="Liste des médias de cet onglet effacée.";
-  }catch{
-    status.textContent="Impossible d'effacer la liste. Réessaie.";
-    await refresh();
-  }
+  if(activeTabId===undefined)return;clearButton.disabled=true;
+  try{await chrome.runtime.sendMessage({type:"CLEAR_MEDIA",tabId:activeTabId});await refresh();status.textContent="Liste des médias de cet onglet effacée.";}
+  catch{status.textContent="Impossible d'effacer la liste. Réessaie.";await refresh();}
 }
 async function scan():Promise<void>{
   const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
@@ -70,7 +96,7 @@ async function scan():Promise<void>{
   let origin:string;try{origin=new URL(tab.url).origin;}catch{status.textContent="Page spéciale du navigateur : accès refusé.";return;}
   if(!origin.startsWith("http")){status.textContent="Seules les pages HTTP(S) sont prises en charge.";return;}
   status.textContent="Analyse en cours…";
-  try{await chrome.scripting.executeScript({target:{tabId:tab.id},files:["assets/page-scanner.js"]});await new Promise(resolve=>setTimeout(resolve,300));await refresh();status.textContent="Analyse terminée. La détection réseau est active sur les pages HTTP(S).";}
+  try{await chrome.scripting.executeScript({target:{tabId:tab.id},files:["assets/page-scanner.js"]});await new Promise(resolve=>setTimeout(resolve,300));await refresh();status.textContent="Analyse terminée.";}
   catch{status.textContent="Impossible d'analyser cette page (onglet protégé ou inaccessible).";}
 }
 scanButton.addEventListener("click",()=>{void scan();});
