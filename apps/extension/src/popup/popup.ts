@@ -61,8 +61,9 @@ function render(items:MediaCandidate[]):void{
       button.addEventListener("click",()=>{void inspectHls(item.url,item.title,row);});row.append(button);
     }else{const tag=document.createElement("span");tag.className="tag";
       if(/\.googlevideo\.com$/i.test(new URL(item.url).hostname)){
+        const isUmp=item.title.toLowerCase().includes("transport ump")||item.debugInfo?.toLowerCase().includes("application/vnd.yt-ump");
         const streamType=item.title.toLowerCase().includes("flux audio")?"audio":item.title.toLowerCase().includes("flux vidéo")?"vidéo":"adaptatif";
-        tag.textContent="Flux "+streamType+" YouTube détecté · assemblage non pris en charge pour le moment.";
+        tag.textContent=isUmp?"Transport YouTube UMP détecté · format non pris en charge pour le moment.":"Flux "+streamType+" YouTube détecté · assemblage non pris en charge pour le moment.";
       }else{tag.textContent="Manifest DASH · analyse à venir";}
       row.append(tag);
     }
