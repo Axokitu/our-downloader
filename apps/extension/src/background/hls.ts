@@ -34,8 +34,7 @@ export async function analyzeHls(rawUrl:string):Promise<HlsAnalysis>{
     const text=await response.text();
     if(text.length>1_000_000)return {ok:false,type:"error",message:"Playlist trop volumineuse pour être analysée.",...empty};
     if(!text.trimStart().startsWith("#EXTM3U"))return {ok:false,type:"error",message:"La réponse n'est pas une playlist HLS valide.",...empty};
-    const lines=text.split(/\r?
-/).map(x=>x.trim()).filter(Boolean);
+    const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
     const encrypted=lines.some(line=>(line.startsWith("#EXT-X-KEY:")||line.startsWith("#EXT-X-SESSION-KEY:"))&&!/METHOD=NONE(?:,|$)/.test(line));
     if(encrypted)return {ok:false,type:"encrypted",message:"Playlist chiffrée détectée. Aucune récupération ou tentative de déchiffrement des clés.",...empty};
     const variants:HlsVariant[]=[];
@@ -90,8 +89,7 @@ export async function loadHlsMediaPlaylist(rawUrl:string):Promise<HlsMediaPlayli
   if(!response.ok)throw new Error("Playlist inaccessible (HTTP "+response.status+").");
   const body=await response.text();
   if(body.length>1_000_000||!body.trimStart().startsWith("#EXTM3U"))throw new Error("Playlist HLS invalide ou trop volumineuse.");
-  const lines=body.split(/\r?
-/).map(x=>x.trim()).filter(Boolean);
+  const lines=body.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   if(lines.some(x=>(x.startsWith("#EXT-X-KEY:")||x.startsWith("#EXT-X-SESSION-KEY:"))&&!/METHOD=NONE(?:,|$)/.test(x)))throw new Error("Flux chiffré détecté : téléchargement refusé.");
   if(lines.some(x=>x.startsWith("#EXT-X-STREAM-INF:")))throw new Error("Cette URL est une playlist maître. Sélectionne d'abord une qualité.");
   let initMap:HlsMediaPlaylist["initMap"];
