@@ -62,9 +62,10 @@ function youtubeDebugInfo(url:string,responseMime=""):string|undefined{
 function youtubeStreamKey(candidate:MediaCandidate):string|undefined{
   if(!isYouTubePlaybackUrl(candidate.url))return undefined;
   try{
-    const itag=new URL(candidate.url).searchParams.get("itag");
-    // Without an itag, keep the exact request: collapsing unrelated streams would hide media.
-    return itag?"youtube:"+candidate.tabId+":"+itag:undefined;
+    const parsed=new URL(candidate.url);
+    const itag=parsed.searchParams.get("itag");
+    // UMP requests do not expose an itag: group them as one unsupported transport indicator.
+    return itag?"youtube:"+candidate.tabId+":"+itag:"youtube-unknown:"+candidate.tabId+":"+parsed.hostname+parsed.pathname;
   }catch{return undefined;}
 }
 
@@ -122,7 +123,9 @@ function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):
       const parsed=new URL(details.url);
       if (/(^|\.)googlevideo\.com$/i.test(parsed.hostname)) {
         const declaredMime=(parsed.searchParams.get("mime")??mime).toLowerCase();
-        title="YouTube · "+(declaredMime.startsWith("audio/")?"flux audio adaptatif":declaredMime.startsWith("video/")?"flux vidéo adaptatif":"flux adaptatif (type à confirmer)");
+        title=declaredMime.includes("application/vnd.yt-ump")?"YouTube · transport UMP":
+          declaredMime.startsWith("audio/")?"YouTube · flux audio adaptatif":
+          declaredMime.startsWith("video/")?"YouTube · flux vidéo adaptatif":"YouTube · flux adaptatif (type à confirmer)";
       }
     } catch { /* Keep the fallback title. */ }
   }
