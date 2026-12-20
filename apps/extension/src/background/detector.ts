@@ -1,7 +1,7 @@
 export type MediaKind = "video" | "audio" | "subtitle" | "hls" | "dash" | "unknown";
 export interface MediaCandidate {
   id:string; tabId:number; url:string; kind:MediaKind; mimeType:string;
-  size?:number; title:string; source:"network"|"page"; seenAt:number;
+  size?:number; title:string; debugInfo?:string; source:"network"|"page"; seenAt:number;
 }
 const KEY="mediaCandidates";
 const LIMIT=200;
@@ -38,6 +38,26 @@ function classify(url:string,mime:string):MediaKind {
   return "unknown";
 }
 function idFor(url:string):string{return url.slice(0,240)+":"+url.length;}
+
+function youtubeDebugInfo(url:string,responseMime=""):string|undefined{
+  if(!isYouTubePlaybackUrl(url))return undefined;
+  try{
+    const params=new URL(url).searchParams;
+    const fields:string[]=[];
+    const itag=params.get("itag");
+    const mime=params.get("mime");
+    const quality=params.get("quality");
+    const fps=params.get("fps");
+    const audioTrack=params.get("audio_track");
+    if(itag)fields.push("itag="+itag);
+    if(mime)fields.push("mime="+mime);
+    if(responseMime)fields.push("Content-Type="+responseMime.split(";")[0].trim());
+    if(quality)fields.push("qualité="+quality);
+    if(fps)fields.push("fps="+fps);
+    if(audioTrack)fields.push("audio_track="+audioTrack);
+    return fields.length?fields.join(" · "):"Aucun paramètre itag/mime/qualité reçu";
+  }catch{return "Paramètres du flux illisibles";}
+}
 
 function youtubeStreamKey(candidate:MediaCandidate):string|undefined{
   if(!isYouTubePlaybackUrl(candidate.url))return undefined;
@@ -84,7 +104,7 @@ function onBeforeRequest(details:chrome.webRequest.WebRequestBodyDetails):void{
     title="YouTube · "+(declaredMime.startsWith("audio/")?"flux audio adaptatif":declaredMime.startsWith("video/")?"flux vidéo adaptatif":"flux adaptatif (type à confirmer)");
   }catch{/* Keep the generic title. */}
   void store({id:idFor(details.url),tabId:details.tabId,url:details.url,kind:"dash",mimeType:"",
-    title,source:"network",seenAt:Date.now()});
+    title,debugInfo:youtubeDebugInfo(details.url),source:"network",seenAt:Date.now()});
 }
 function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):void{
   if(details.tabId<0)return;
@@ -107,7 +127,7 @@ function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):
     } catch { /* Keep the fallback title. */ }
   }
   void store({id:idFor(details.url),tabId:details.tabId,url:details.url,kind,mimeType:mime,
-    size,title,source:"network",seenAt:Date.now()});
+    size,title,debugInfo:youtubeDebugInfo(details.url,mime),source:"network",seenAt:Date.now()});
 }
 export async function addPageCandidates(tabId:number,items:Array<{url:string;kind:MediaKind;mimeType?:string;title?:string}>):Promise<void>{
   for(const item of items.slice(0,LIMIT)){
