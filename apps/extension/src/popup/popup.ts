@@ -34,7 +34,7 @@ function addSelect(parent:HTMLElement,labelText:string,options:Array<{value:stri
 }
 function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>,variantGroup?:string):void{
   const controls=document.createElement("div");controls.className="hls-controls";
-  const audioChoices=audioTracks.filter(t=>Boolean(t.url)&&(!variantGroup||!t.groupId||t.groupId===variantGroup));
+  const audioChoices=variantGroup?audioTracks.filter(t=>Boolean(t.url)&&t.groupId===variantGroup):[];
   let audioSelect:HTMLSelectElement|undefined;
   if(audioChoices.length){
     audioSelect=addSelect(controls,"Piste audio",[{value:"",label:"Audio intégré / ne pas télécharger séparément"},...audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")}))]);
