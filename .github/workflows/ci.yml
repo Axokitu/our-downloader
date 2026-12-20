@@ -2,7 +2,7 @@ name: Extension CI
 
 on:
   push:
-    branches: [main, 'experiment/detection-0.2.3']
+    branches: [main, 'experiment/**', 'design/**']
   pull_request:
     branches: [main]
 
