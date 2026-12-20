@@ -76,8 +76,15 @@ function youtubeDirectFileKind(url:string,responseMime:string,contentLength:stri
   }catch{return undefined;}
 }
 
+function isYouTubeUmp(candidate:MediaCandidate):boolean{
+  return isYouTubePlaybackUrl(candidate.url)&&(
+    candidate.title.toLowerCase().includes("transport ump")||
+    candidate.debugInfo?.toLowerCase().includes("application/vnd.yt-ump")===true
+  );
+}
 function youtubeStreamKey(candidate:MediaCandidate):string|undefined{
   if(!isYouTubePlaybackUrl(candidate.url))return undefined;
+  if(isYouTubeUmp(candidate))return "youtube-ump:"+candidate.tabId;
   try{
     const parsed=new URL(candidate.url);
     const itag=parsed.searchParams.get("itag");
@@ -92,6 +99,9 @@ async function storeNow(candidate:MediaCandidate):Promise<void>{
   const unique=all.filter(x=>{
     if(x.tabId!==candidate.tabId)return true;
     if(x.url===candidate.url)return false;
+    // Once UMP is confirmed, replace every provisional YouTube request for this tab
+    // with one explanatory entry instead of listing each adaptive component.
+    if(isYouTubeUmp(candidate)&&isYouTubePlaybackUrl(x.url))return false;
     return !streamKey||youtubeStreamKey(x)!==streamKey;
   });
   const other=unique.filter(x=>x.tabId!==candidate.tabId);
