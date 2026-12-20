@@ -34,13 +34,13 @@ function addSelect(parent:HTMLElement,labelText:string,options:Array<{value:stri
 }
 function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>,variantGroup?:string):void{
   const controls=document.createElement("div");controls.className="hls-controls";
-  const audioChoices=audioTracks.filter(t=>!variantGroup||!t.groupId||t.groupId===variantGroup);
+  const audioChoices=audioTracks.filter(t=>Boolean(t.url)&&(!variantGroup||!t.groupId||t.groupId===variantGroup));
   let audioSelect:HTMLSelectElement|undefined;
   if(audioChoices.length){
     audioSelect=addSelect(controls,"Piste audio",[{value:"",label:"Audio intégré / ne pas télécharger séparément"},...audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")}))]);
     const preferred=audioChoices.findIndex(t=>t.isDefault);if(preferred>=0)audioSelect.value=String(preferred);
   }
-  const download=document.createElement("button");download.className="download hls-download";download.textContent="Télécharger";
+  const note=document.createElement("p");note.className="download-note";note.textContent="Les pistes audio et vidéo séparées seront enregistrées dans deux fichiers distincts.";if(audioChoices.length)controls.append(note);\n  const download=document.createElement("button");download.className="download hls-download";download.textContent="Télécharger";
   const progress=document.createElement("div");progress.className="download-progress";progress.hidden=true;
   const bar=document.createElement("div");bar.className="progress-track";const fill=document.createElement("div");fill.className="progress-fill";bar.append(fill);
   const label=document.createElement("p");label.className="progress-label";progress.append(bar,label);
@@ -71,7 +71,7 @@ async function inspectHls(url:string,title:string,row:HTMLElement):Promise<void>
     if(result.variants.length){
       const videoSelect=addSelect(details,"Résolution vidéo",result.variants.map((v,i)=>({value:String(i),label:[v.label,v.bandwidth?Math.round(v.bandwidth/1000)+" kb/s":undefined,v.videoCodec].filter(Boolean).join(" — ")})));
       const controlsHost=document.createElement("div");details.append(controlsHost);
-      const renderControls=()=>{controlsHost.replaceChildren();const variant=result.variants[Number(videoSelect.value)];addDownloadControls(controlsHost,title,variant.url,result.audioTracks,variant.audioGroup);};
+      const renderControls=()=>{controlsHost.replaceChildren();const variant=result.variants[Number(videoSelect.value)];addDownloadControls(controlsHost,title+" "+variant.label,variant.url,result.audioTracks,variant.audioGroup);};
       videoSelect.addEventListener("change",renderControls);renderControls();
     }else if(result.type==="media"){
       addDownloadControls(details,title,url,[]);
