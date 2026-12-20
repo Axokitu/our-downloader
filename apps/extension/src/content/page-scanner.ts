@@ -30,7 +30,11 @@
     if(media.currentSrc||media.src)add(media.currentSrc||media.src,media.getAttribute("type")??"");
     media.querySelectorAll("source").forEach(source=>add(source.src,source.type));
   });
-  document.querySelectorAll("track[src]").forEach(node=>{\n    const track=node as HTMLTrackElement;\n    add(track.src,"text/vtt");\n  });\n  document.querySelectorAll("source[src]").forEach(node=>{
+  document.querySelectorAll("track[src]").forEach(node=>{
+    const track=node as HTMLTrackElement;
+    add(track.src,"text/vtt");
+  });
+  document.querySelectorAll("source[src]").forEach(node=>{
     const source=node as HTMLSourceElement;
     add(source.src,source.type);
   });
