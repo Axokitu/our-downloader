@@ -52,6 +52,12 @@ Le build copie automatiquement les fichiers FFmpeg WebAssembly depuis les dépen
 - `offscreen` : effectuer le traitement média dans un document hors écran.
 - `host_permissions` HTTP(S) : nécessaires à l'observation réseau et à la lecture des médias accessibles.
 
+### Version 0.3.6 — diagnostic UMP plus clair
+
+- Les requêtes YouTube confirmées comme transport UMP sont regroupées dans une seule entrée par onglet, au lieu d'afficher chaque composant adaptatif séparément.
+- Le popup indique explicitement que ce transport n'est pas pris en charge et qu'aucun téléchargement direct n'est proposé.
+- Aucun décodage UMP, déchiffrement ou contournement de protection n'est effectué.
+
 ### Version 0.3.5 — détection prudente des fichiers directs YouTube
 
 - Un flux YouTube n'est proposé au téléchargement direct que si la réponse réseau est un HTTP 200 complet, si son type MIME audio/vidéo correspond au type annoncé dans l'URL et si la taille reçue correspond exactement à la taille totale annoncée.
