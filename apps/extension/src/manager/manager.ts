@@ -1,6 +1,6 @@
 import "./manager.css";
 import type {MediaCandidate} from "../background/detector";
-interface DownloadJob {jobId:string;title:string;progress:number;message:string;status:"running"|"complete"|"error";updatedAt:number}
+interface DownloadJob {jobId:string;title:string;progress:number;message:string;status:"running"|"paused"|"cancelled"|"complete"|"error";updatedAt:number}
 const jobsContainer=document.querySelector<HTMLElement>("#jobs")!;
 const itemsContainer=document.querySelector<HTMLElement>("#items")!;
 const settingsInput=document.querySelector<HTMLInputElement>("#max-file-size")!;
@@ -12,7 +12,7 @@ function renderJobs(jobs:DownloadJob[]):void{
     const card=document.createElement("article");card.className="job-card";
     const head=document.createElement("div");head.className="job-head";
     const title=document.createElement("strong");title.textContent=job.title;
-    const status=document.createElement("span");status.className="job-status "+job.status;status.textContent=job.status==="running"?"En cours":job.status==="complete"?"Terminé":"Erreur";
+    const status=document.createElement("span");status.className="job-status "+job.status;status.textContent=job.status==="running"?"En cours":job.status==="paused"?"En pause":job.status==="cancelled"?"Annulé":job.status==="complete"?"Terminé":"Erreur";
     head.append(title,status);
     const track=document.createElement("div");track.className="track";
     const fill=document.createElement("div");fill.className="fill";fill.style.width=Math.max(0,Math.min(100,job.progress))+"%";track.append(fill);
@@ -20,8 +20,19 @@ function renderJobs(jobs:DownloadJob[]):void{
     const message=document.createElement("span");message.textContent=job.message;
     const date=document.createElement("time");date.textContent=new Date(job.updatedAt).toLocaleString();
     footer.append(message,date);
+    const actions=document.createElement("div");actions.className="job-actions";
+    if(job.status==="running"||job.status==="paused"){
+      const control=document.createElement("button");control.className="remove";control.textContent=job.status==="paused"?"Reprendre":"Pause";
+      control.disabled=job.status==="running"&&job.message.toLowerCase().includes("assemblage");
+      control.title=control.disabled?"La pause n'est pas disponible pendant l'assemblage final.":"";
+      control.addEventListener("click",async()=>{control.disabled=true;const r=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_CONTROL",jobId:job.jobId,action:job.status==="paused"?"resume":"pause"}) as {ok:boolean;error?:string};if(!r.ok){control.disabled=false;message.textContent=r.error??"Commande impossible."; }});
+      actions.append(control);
+      const cancel=document.createElement("button");cancel.className="remove";cancel.textContent="Annuler";
+      cancel.addEventListener("click",async()=>{cancel.disabled=true;await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_CONTROL",jobId:job.jobId,action:"cancel"});});
+      actions.append(cancel);
+    }
     const remove=document.createElement("button");remove.className="remove";remove.textContent="Supprimer";remove.addEventListener("click",async()=>{await chrome.runtime.sendMessage({type:"DELETE_HLS_JOB",jobId:job.jobId});});
-    card.append(head,track,footer,remove);jobsContainer.append(card);
+    actions.append(remove);card.append(head,track,footer,actions);jobsContainer.append(card);
   });
 }
 async function refreshJobs():Promise<void>{const r=await chrome.runtime.sendMessage({type:"GET_HLS_JOBS"}) as {jobs:DownloadJob[]};renderJobs(r.jobs??[]);}
