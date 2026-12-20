@@ -31,9 +31,10 @@ async function refreshJobs():Promise<void>{const result=await chrome.runtime.sen
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes.hlsDownloadJobs)renderJobs((changes.hlsDownloadJobs.newValue??[]) as DownloadJob[]);});
 function render(items:MediaCandidate[]):void{
   detectedSubtitleFiles=items.filter(item=>item.kind==="subtitle");
-  count.textContent=String(items.length);clearButton.disabled=items.length===0;list.replaceChildren();
-  if(!items.length){const p=document.createElement("p");p.className="empty";p.textContent="Aucun média détecté pour le moment.";list.append(p);return;}
-  [...items].reverse().forEach(item=>{
+  const visibleItems=items.filter(item=>item.kind!=="subtitle");
+  count.textContent=String(visibleItems.length);clearButton.disabled=items.length===0;list.replaceChildren();
+  if(!visibleItems.length){const p=document.createElement("p");p.className="empty";p.textContent=detectedSubtitleFiles.length?"Sous-titres détectés : ils seront proposés dans le sélecteur lors de l’analyse HLS.":"Aucun média détecté pour le moment.";list.append(p);return;}
+  [...visibleItems].reverse().forEach(item=>{
     const row=document.createElement("article");row.className="media-item";
     const info=document.createElement("div");info.className="media-info";
     const name=document.createElement("strong");name.textContent=item.title;
@@ -42,9 +43,6 @@ function render(items:MediaCandidate[]):void{
     if(item.kind==="video"||item.kind==="audio"){
       const button=document.createElement("button");button.className="download";button.textContent="Télécharger";
       button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,saveAs:true}).catch(()=>{status.textContent="Téléchargement impossible : le site peut exiger une session ou protéger ce média.";});});row.append(button);
-    }else if(item.kind==="subtitle"){
-      const button=document.createElement("button");button.className="download";button.textContent="Télécharger les sous-titres";
-      button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,filename:item.title||"sous-titres.vtt",saveAs:true}).catch(()=>{status.textContent="Téléchargement des sous-titres impossible : le site peut exiger une session.";});});row.append(button);
     }else if(item.kind==="hls"){
       const button=document.createElement("button");button.className="download";button.textContent="Analyser";
       button.addEventListener("click",()=>{void inspectHls(item.url,item.title,row);});row.append(button);
@@ -125,7 +123,7 @@ async function inspectHls(url:string,title:string,row:HTMLElement):Promise<void>
     if(result.subtitleTracks.length){
       const heading=document.createElement("strong");heading.textContent="Sous-titres détectés";details.append(heading);
       result.subtitleTracks.forEach(track=>{const p=document.createElement("p");p.textContent=[track.name,track.language,track.forced?"Forcés":undefined,track.url?"Piste externe":"Intégrés au flux"].filter(Boolean).join(" · ");details.append(p);});
-      const note=document.createElement("p");note.className="download-note";note.textContent="Sélectionne une piste de sous-titres avant de lancer le téléchargement pour obtenir son fichier WebVTT.";details.append(note);
+      const note=document.createElement("p");note.className="download-note";note.textContent="La piste sélectionnée sera intégrée au fichier MKV final."details.append(note);
     }
   }catch{details.textContent="Erreur lors de l'analyse de la playlist.";}
 }
