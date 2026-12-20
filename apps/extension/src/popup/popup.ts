@@ -1,6 +1,6 @@
 import "./popup.css";
 import type {MediaCandidate} from "../background/detector";
-interface HlsResult {ok:boolean;type:string;message:string;variants:Array<{url:string;label:string;resolution?:string;bandwidth?:number;videoCodec?:string;audioCodec?:string;frameRate?:number;audioGroup?:string}>;audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>;subtitleTracks:Array<{name:string;language?:string;url?:string;groupId?:string;forced:boolean}>;segmentCount?:number;durationSeconds?:number}
+interface HlsResult {ok:boolean;type:string;message:string;variants:Array<{url:string;label:string;resolution?:string;bandwidth?:number;videoCodec?:string;audioCodec?:string;frameRate?:number;audioGroup?:string;subtitleGroup?:string}>;audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>;subtitleTracks:Array<{name:string;language?:string;url?:string;groupId?:string;forced:boolean}>;segmentCount?:number;durationSeconds?:number}
 interface DownloadJob {jobId:string;title:string;progress:number;message:string;status:"running"|"complete"|"error";updatedAt:number}
 const scanButton=document.querySelector<HTMLButtonElement>("#scan")!;
 const clearButton=document.querySelector<HTMLButtonElement>("#clear-media")!;
