@@ -259,7 +259,7 @@ directDownloadButton.addEventListener("click",()=>{
      host==="googlevideo.com"||host.endsWith(".googlevideo.com")){
     directStatus.textContent="Les pages et flux YouTube ne sont pas pris en charge par le téléchargement direct. Demande à l’auteur un fichier ou un lien de téléchargement officiel.";return;
   }
-  if(!/\\.(mp4|webm|mov|m4v|ogv|mkv|mp3|m4a|aac|ogg|opus|wav|flac|vtt|srt)$/i.test(parsed.pathname)){
+  if(!/\.(mp4|webm|mov|m4v|ogv|mkv|mp3|m4a|aac|ogg|opus|wav|flac|vtt|srt)$/i.test(parsed.pathname)){
     directStatus.textContent="Le lien doit pointer directement vers un fichier média (extension reconnue).";return;
   }
   directDownloadButton.disabled=true;
