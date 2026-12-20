@@ -67,3 +67,35 @@ export async function analyzeHls(rawUrl:string):Promise<HlsAnalysis>{
     return {ok:true,type:"media",message:"Playlist média HLS analysée. Les segments sont référencés, aucun téléchargement n'est lancé.",...empty,segmentCount,durationSeconds:durations.reduce((a,b)=>a+b,0)};
   }catch{return {ok:false,type:"error",message:"Lecture impossible (réseau, CORS ou accès requis).",...empty};}
 }
+
+export interface HlsMediaPlaylist {
+  url:string;
+  segments:Array<{url:string;range?:string}>;
+  initMap?:{url:string;range?:string};
+  encrypted:boolean;
+  ended:boolean;
+}
+export async function loadHlsMediaPlaylist(rawUrl:string):Promise<HlsMediaPlaylist>{
+  const response=await fetch(rawUrl,{credentials:"omit",redirect:"follow",headers:{Accept:"application/vnd.apple.mpegurl, application/x-mpegURL, text/plain"}});
+  if(!response.ok)throw new Error("Playlist inaccessible (HTTP "+response.status+").");
+  const body=await response.text();
+  if(body.length>1_000_000||!body.trimStart().startsWith("#EXTM3U"))throw new Error("Playlist HLS invalide ou trop volumineuse.");
+  const lines=body.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+  if(lines.some(x=>(x.startsWith("#EXT-X-KEY:")||x.startsWith("#EXT-X-SESSION-KEY:"))&&!/METHOD=NONE(?:,|$)/.test(x)))throw new Error("Flux chiffré détecté : téléchargement refusé.");
+  if(lines.some(x=>x.startsWith("#EXT-X-STREAM-INF:")))throw new Error("Cette URL est une playlist maître. Sélectionne d'abord une qualité.");
+  let initMap:HlsMediaPlaylist["initMap"];
+  const segments:HlsMediaPlaylist["segments"]=[];
+  let pendingRange:string|undefined;
+  for(const line of lines){
+    if(line.startsWith("#EXT-X-MAP:")){
+      const a=attributes(line);if(!a.URI)throw new Error("Segment d'initialisation invalide.");
+      initMap={url:resolveUri(a.URI,response.url||rawUrl),range:a.BYTERANGE};
+    }else if(line.startsWith("#EXT-X-BYTERANGE:"))pendingRange=line.slice(line.indexOf(":")+1);
+    else if(!line.startsWith("#")){
+      const url=resolveUri(line,response.url||rawUrl);if(url)segments.push({url,range:pendingRange});pendingRange=undefined;
+    }
+  }
+  if(!segments.length)throw new Error("Aucun segment média trouvé.");
+  if(segments.length>5000)throw new Error("Playlist trop longue (maximum 5 000 segments).");
+  return {url:response.url||rawUrl,segments,initMap,encrypted:false,ended:lines.includes("#EXT-X-ENDLIST")};
+}
