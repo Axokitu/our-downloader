@@ -3,10 +3,10 @@
   "name":"Our Downloader",
   "short_name":"Our Downloader",
   "description":"Détecte les médias accessibles sur les pages web.",
-  "version":"0.1.0",
+  "version":"0.1.1",
   "minimum_chrome_version":"116",
   "permissions":["storage","downloads","tabs","scripting","webRequest"],
-  "optional_host_permissions":["http://*/*","https://*/*"],
+  "host_permissions":["http://*/*","https://*/*"],
   "background":{"service_worker":"assets/service-worker.js","type":"module"},
   "action":{"default_title":"Our Downloader","default_popup":"popup/index.html"},
   "options_page":"manager/index.html"
