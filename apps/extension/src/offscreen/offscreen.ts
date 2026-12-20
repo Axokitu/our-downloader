@@ -1,5 +1,5 @@
 import {loadHlsMediaPlaylist} from "../background/hls";
-interface Job {jobId:string;videoUrl:string;audioUrl?:string;title:string;fileSuffix?:"video"|"flux";maxFileSizeMB?:number}
+interface Job {jobId:string;videoUrl:string;audioUrl?:string;subtitleUrl?:string;title:string;fileSuffix?:"video"|"flux";maxFileSizeMB?:number}
 
 function safeName(value:string):string{return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\s+/g," ").replace(/\.(m3u8|mp4|ts)$/i,"").slice(0,100)||"media";}
 function report(job:Job,progress:number,message:string):void{void chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_PROGRESS",jobId:job.jobId,title:job.title,progress,message});}
@@ -24,6 +24,37 @@ async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number)
   const buffer=await response.arrayBuffer();
   if(expectedLength!==undefined&&buffer.byteLength!==expectedLength)throw new Error("Réponse partielle inattendue pour un segment.");
   return new Uint8Array(buffer);
+}
+async function downloadSubtitle(url:string,name:string,maxFileBytes:number):Promise<void>{
+  let text:string;
+  const response=await fetch(url,{credentials:"omit",redirect:"follow"});
+  if(!response.ok)throw new Error("Sous-titres inaccessibles (HTTP "+response.status+").");
+  const body=await response.text();
+  if(body.length>maxFileBytes)throw new Error("Sous-titres supérieurs à la limite configurée.");
+  if(body.trimStart().startsWith("#EXTM3U")){
+    const playlist=await loadHlsMediaPlaylist(url);
+    if(!playlist.ended)throw new Error("Playlist de sous-titres en direct non prise en charge.");
+    const chunks:string[]=[];
+    let bytes=0;
+    for(const segment of playlist.segments){
+      const data=await fetchBytes(segment.url,segment.range,maxFileBytes);
+      bytes+=data.byteLength;
+      if(bytes>maxFileBytes)throw new Error("Sous-titres supérieurs à la limite configurée.");
+      let part=new TextDecoder().decode(data).replace(/^\\uFEFF/,"").trim();
+      part=part.replace(/^WEBVTT[^\\n]*\\n+/,"").trim();
+      if(part)chunks.push(part);
+    }
+    text="WEBVTT\\n\\n"+chunks.join("\\n\\n");
+  }else{
+    text=body;
+    if(!/^WEBVTT(?:\\s|$)/.test(text.trimStart()))throw new Error("Format de sous-titres non reconnu (WebVTT attendu).");
+  }
+  const blob=new Blob([text],{type:"text/vtt;charset=utf-8"});
+  const objectUrl=URL.createObjectURL(blob);
+  try{
+    const anchor=document.createElement("a");anchor.href=objectUrl;anchor.download=name;anchor.style.display="none";document.body.append(anchor);anchor.click();anchor.remove();
+    setTimeout(()=>URL.revokeObjectURL(objectUrl),30*60*1000);
+  }catch(error){URL.revokeObjectURL(objectUrl);throw error;}
 }
 async function downloadOne(url:string,name:string,maxFileBytes:number,onProgress:(done:number,total:number)=>void):Promise<void>{
   const playlist=await loadHlsMediaPlaylist(url);
@@ -63,7 +94,8 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
       report(job,1,"Préparation des playlists…");
       await downloadOne(job.videoUrl,safeName(job.title)+"-"+(job.fileSuffix??"flux")+(video.initMap?".mp4":".ts"),maxFileBytes,(d)=>{report(job,Math.round(d/Math.max(total,1)*85),"Téléchargement vidéo…");});
       if(audio)await downloadOne(job.audioUrl!,safeName(job.title)+"-audio"+(audio.initMap?".mp4":".ts"),maxFileBytes,(d)=>{report(job,Math.min(95,Math.round((video.segments.length+d)/Math.max(total,1)*90)),"Téléchargement audio…");});
-      report(job,100,audio?"Fichiers vidéo et audio transmis au navigateur.":"Fichier transmis au navigateur.");
+      if(job.subtitleUrl){report(job,97,"Téléchargement des sous-titres…");await downloadSubtitle(job.subtitleUrl,safeName(job.title)+"-sous-titres.vtt",maxFileBytes);}
+      report(job,100,audio?"Fichiers vidéo et audio transmis au navigateur.":job.subtitleUrl?"Vidéo et sous-titres transmis au navigateur.":"Fichier transmis au navigateur.");
     }catch(error){report(job,0,error instanceof Error?error.message:"Échec du téléchargement HLS.");}
   })();
 });
