@@ -115,7 +115,7 @@ async function inspectHls(url:string,title:string,row:HTMLElement):Promise<void>
     if(result.subtitleTracks.length){
       const heading=document.createElement("strong");heading.textContent="Sous-titres détectés";details.append(heading);
       result.subtitleTracks.forEach(track=>{const p=document.createElement("p");p.textContent=[track.name,track.language,track.forced?"Forcés":undefined,track.url?"Piste externe":"Intégrés au flux"].filter(Boolean).join(" · ");details.append(p);});
-      const note=document.createElement("p");note.className="download-note";note.textContent="Détection disponible ; export des sous-titres à venir.";details.append(note);
+      const note=document.createElement("p");note.className="download-note";note.textContent="Sélectionne une piste de sous-titres avant de lancer le téléchargement pour obtenir son fichier WebVTT.";details.append(note);
     }
   }catch{details.textContent="Erreur lors de l'analyse de la playlist.";}
 }
