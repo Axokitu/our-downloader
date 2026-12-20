@@ -243,6 +243,33 @@ async function scan():Promise<void>{
   try{await chrome.scripting.executeScript({target:{tabId:tab.id},files:["assets/page-scanner.js"]});await new Promise(resolve=>setTimeout(resolve,300));await refresh();status.textContent="Analyse terminée.";}
   catch{status.textContent="Impossible d'analyser cette page (onglet protégé ou inaccessible).";}
 }
+const directUrlInput=document.querySelector<HTMLInputElement>("#direct-url")!;
+const directDownloadButton=document.querySelector<HTMLButtonElement>("#direct-download")!;
+const directStatus=document.querySelector<HTMLElement>("#direct-status")!;
+directDownloadButton.addEventListener("click",()=>{
+  const raw=directUrlInput.value.trim();
+  let parsed:URL;
+  try{parsed=new URL(raw);}catch{directStatus.textContent="Saisis une URL valide.";return;}
+  if(parsed.protocol!=="https:"&&parsed.protocol!=="http:"){
+    directStatus.textContent="Seuls les liens HTTP(S) sont acceptés.";return;
+  }
+  const host=parsed.hostname.toLowerCase();
+  if(host==="youtu.be"||host.endsWith(".youtube.com")||host==="youtube.com"||
+     host.endsWith(".youtube-nocookie.com")||host==="youtube-nocookie.com"||
+     host==="googlevideo.com"||host.endsWith(".googlevideo.com")){
+    directStatus.textContent="Les pages et flux YouTube ne sont pas pris en charge par le téléchargement direct. Demande à l’auteur un fichier ou un lien de téléchargement officiel.";return;
+  }
+  if(!/\\.(mp4|webm|mov|m4v|ogv|mkv|mp3|m4a|aac|ogg|opus|wav|flac|vtt|srt)$/i.test(parsed.pathname)){
+    directStatus.textContent="Le lien doit pointer directement vers un fichier média (extension reconnue).";return;
+  }
+  directDownloadButton.disabled=true;
+  directStatus.textContent="Transmission au gestionnaire de téléchargements…";
+  void chrome.downloads.download({url:parsed.href,saveAs:true}).then(()=>{
+    directStatus.textContent="Téléchargement transmis au navigateur.";
+  }).catch(()=>{
+    directStatus.textContent="Téléchargement refusé : vérifie le lien et les autorisations du serveur.";
+  }).finally(()=>{directDownloadButton.disabled=false;});
+});
 scanButton.addEventListener("click",()=>{void scan();});
 clearButton.addEventListener("click",()=>{void clearCurrentTab();});
 document.querySelector<HTMLButtonElement>("#open-manager")!.addEventListener("click",()=>{void chrome.tabs.create({url:chrome.runtime.getURL("manager/index.html")});});
