@@ -11,6 +11,7 @@ Extension open source pour Chrome, Edge et Brave (Chromium, Manifest V3), destin
 - Remuxage sans réencodage des pistes vidéo et audio : la qualité originale est conservée. Les sous-titres WebVTT/SRT sont intégrés comme piste sélectionnable.
 - Téléchargement et suivi de progression dans le popup et le gestionnaire, avec commandes de pause/reprise entre les segments et d'annulation (y compris pendant l'assemblage).
 - Affichage du volume réellement transféré et du débit moyen pendant le téléchargement. Le pourcentage reste une estimation fondée sur le nombre de segments, car la taille totale exacte n'est pas toujours annoncée par les serveurs HLS.
+- Nouvelle tentative automatique (jusqu'à trois essais) en cas d'erreur réseau temporaire ou de réponse HTTP temporaire (408, 425, 429, 500, 502, 503, 504), avec prise en compte de `Retry-After` lorsque le serveur le fournit. Les erreurs définitives ne sont pas répétées.
 - Diagnostic complémentaire de l'accès depuis la page : un refus CORS dans ce test n'empêche pas nécessairement le téléchargement depuis le contexte de l'extension.
 
 Le moteur FFmpeg WebAssembly est empaqueté localement dans l'extension : aucun code de traitement n'est chargé depuis un CDN. Son premier démarrage peut prendre quelques secondes. Le moteur est volumineux (environ 24 Mo de WebAssembly).
