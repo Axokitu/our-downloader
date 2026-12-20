@@ -100,12 +100,88 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
   };
   chrome.runtime.onMessage.addListener(listener);
 }
+
+interface PageHlsDiagnostic {ok:boolean;stage:"playlist"|"segment"|"permission";status?:number;detail:string}
+async function diagnoseHlsFromPage(playlistUrl:string):Promise<PageHlsDiagnostic>{
+  if(activeTabId===undefined)return {ok:false,stage:"permission",detail:"Onglet actif introuvable."};
+  try{
+    const injected=await chrome.scripting.executeScript({
+      target:{tabId:activeTabId},
+      world:"MAIN",
+      args:[playlistUrl],
+      func:async(rawUrl:string)=>{
+        const read=async(url:string,stage:"playlist"|"segment")=>{
+          let response:Response;
+          try{response=await fetch(url,{method:"GET",credentials:"include",redirect:"follow",cache:"no-store",headers:{Accept:"application/vnd.apple.mpegurl, application/x-mpegURL, text/plain"}});}
+          catch(error){return {ok:false,stage,detail:error instanceof Error?error.message:"Requête refusée par le navigateur."};}
+          if(!response.ok){try{await response.body?.cancel();}catch{}return {ok:false,stage,status:response.status,detail:"Réponse HTTP "+response.status+"."};}
+          const body=await response.text();
+          return {ok:true,stage,status:response.status,body,responseUrl:response.url};
+        };
+        const firstMediaResource=(body:string,base:string):string|undefined=>{
+          const lines=body.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+          let nextIsVariant=false;
+          for(const line of lines){
+            if(line.startsWith("#EXT-X-STREAM-INF:")){nextIsVariant=true;continue;}
+            if(line.startsWith("#"))continue;
+            if(nextIsVariant||!line.startsWith("#")){try{return new URL(line,base).href;}catch{return undefined;}}
+          }
+          return undefined;
+        };
+        try{
+          let playlist=await read(rawUrl,"playlist");
+          if(!playlist.ok)return {ok:false,stage:"playlist",status:playlist.status,detail:playlist.detail};
+          let body=playlist.body as string;
+          let base=playlist.responseUrl as string;
+          if(body.length>1000000||!body.trimStart().startsWith("#EXTM3U"))return {ok:false,stage:"playlist",detail:"Réponse reçue, mais ce n'est pas une playlist HLS lisible."};
+          if(body.includes("#EXT-X-STREAM-INF:")){
+            const variantUrl=firstMediaResource(body,base);
+            if(!variantUrl)return {ok:false,stage:"playlist",detail:"Playlist maître reçue, mais aucune variante vidéo n'a été trouvée."};
+            playlist=await read(variantUrl,"playlist");
+            if(!playlist.ok)return {ok:false,stage:"playlist",status:playlist.status,detail:"Variante HLS : "+playlist.detail};
+            body=playlist.body as string;base=playlist.responseUrl as string;
+          }
+          const lines=body.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+          const mapLine=lines.find(line=>line.startsWith("#EXT-X-MAP:"));
+          let segmentUrl:string|undefined;
+          if(mapLine){
+            const match=/URI="([^"]+)"/.exec(mapLine);
+            if(match)try{segmentUrl=new URL(match[1],base).href;}catch{}
+          }
+          if(!segmentUrl)segmentUrl=firstMediaResource(body,base);
+          if(!segmentUrl)return {ok:false,stage:"segment",detail:"Playlist lisible, mais aucun segment n'a été trouvé."};
+          let response:Response;
+          try{response=await fetch(segmentUrl,{method:"GET",credentials:"include",redirect:"follow",cache:"no-store",headers:{Range:"bytes=0-0"}});}
+          catch(error){return {ok:false,stage:"segment",detail:error instanceof Error?error.message:"Requête du segment refusée par le navigateur."};}
+          const status=response.status;
+          try{await response.body?.cancel();}catch{}
+          if(!response.ok)return {ok:false,stage:"segment",status,detail:"Réponse HTTP "+status+" pour le premier segment."};
+          return {ok:true,stage:"segment",status,detail:"Playlist et premier segment accessibles depuis la page."};
+        }catch(error){return {ok:false,stage:"playlist",detail:error instanceof Error?error.message:"Erreur de diagnostic inconnue."};}
+      }
+    });
+    const result=injected[0]?.result as PageHlsDiagnostic|undefined;
+    return result??{ok:false,stage:"permission",detail:"Le navigateur n'a retourné aucun résultat."};
+  }catch(error){
+    return {ok:false,stage:"permission",detail:error instanceof Error?error.message:"Injection refusée (page protégée ou inaccessible)."};
+  }
+}
+
 async function inspectHls(url:string,title:string,row:HTMLElement):Promise<void>{
   row.querySelector(".hls-details")?.remove();
   const details=document.createElement("div");details.className="hls-details";details.textContent="Lecture de la playlist…";row.append(details);
   try{
-    const result=await chrome.runtime.sendMessage({type:"ANALYZE_HLS",url}) as HlsResult;
+    const [diagnostic,result]=await Promise.all([
+      diagnoseHlsFromPage(url),
+      chrome.runtime.sendMessage({type:"ANALYZE_HLS",url}) as Promise<HlsResult>
+    ]);
     details.replaceChildren();
+    const diagnosticLine=document.createElement("p");
+    diagnosticLine.className="download-note";
+    diagnosticLine.textContent=diagnostic.ok
+      ?"Diagnostic page : playlist et premier segment accessibles (HTTP "+(diagnostic.status??"OK")+")."
+      :"Diagnostic page : échec à l'étape "+diagnostic.stage+" — "+diagnostic.detail;
+    details.append(diagnosticLine);
     const message=document.createElement("p");message.textContent=result.message;details.append(message);
     if(result.type==="encrypted"||!result.ok)return;
     if(result.variants.length){
