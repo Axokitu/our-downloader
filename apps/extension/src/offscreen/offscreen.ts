@@ -6,8 +6,8 @@ function report(jobId:string,progress:number,message:string):void{void chrome.ru
 async function fetchBytes(url:string,range?:string):Promise<Uint8Array>{
   const headers:Record<string,string>={};
   if(range){
-    const match=/^(\\d+)(?:@(\\d+))?$/.exec(range);
-    if(!match)throw new Error("Plage d'octets invalide.");
+    const match=/^(\\d+)@(\\d+)$/.exec(range);
+    if(!match)throw new Error("Plage d'octets invalide ou décalage absent.");
     const length=Number(match[1]);const start=Number(match[2]??0);
     headers.Range=`bytes=${start}-${start+length-1}`;
   }
