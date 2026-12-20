@@ -17,6 +17,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   if(message.type==="ANALYZE_HLS"&&typeof message.url==="string"){
     void analyzeHls(message.url).then(result=>sendResponse(result));return true;
   }
+  if(message.type==="HLS_DOWNLOAD_PROGRESS"){sendResponse({ok:true});return;}
   if(message.type==="HLS_DOWNLOAD_START"&&message.job&&typeof message.job.videoUrl==="string"){
     void (async()=>{
       try{
