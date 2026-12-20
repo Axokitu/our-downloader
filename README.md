@@ -2,15 +2,24 @@
 
 Extension open source pour Chrome, Edge et Brave (Chromium, Manifest V3), destinée à repérer les médias directement accessibles sur une page et à faciliter leur téléchargement.
 
-## Fonctionnalités actuelles
+## Fonctionnalités
 
-- Détection des réponses réseau vidéo et audio après autorisation des hôtes par le navigateur.
-- Analyse ponctuelle des éléments média, liens et ressources de la page.
+- Détection des ressources vidéo, audio et sous-titres présentes dans les réponses réseau ou le HTML de la page.
 - Reconnaissance des fichiers directs, des playlists HLS (`.m3u8`) et des manifestes MPEG-DASH (`.mpd`).
-- Liste des médias dans le popup et le gestionnaire, avec téléchargement des fichiers audio/vidéo directs.
-- Écriture sérialisée du stockage pour éviter les pertes lorsque plusieurs réponses réseau arrivent simultanément.
+- Analyse des playlists HLS VOD : choix de la qualité vidéo, de la piste audio et des sous-titres.
+- Assemblage des pistes vidéo, audio et sous-titres sélectionnées dans un seul fichier Matroska (`.mkv`).
+- Remuxage sans réencodage des pistes vidéo et audio : la qualité originale est conservée. Les sous-titres WebVTT/SRT sont intégrés comme piste sélectionnable.
+- Téléchargement et suivi de progression dans le popup et le gestionnaire.
 
-Les playlists HLS et les manifestes DASH sont identifiés, mais leur traitement adaptatif n'est pas encore implémenté. Aucun DRM, chiffrement, mécanisme d'authentification ou contrôle d'accès n'est contourné. L'utilisateur doit disposer des droits nécessaires pour télécharger le contenu.
+Le moteur FFmpeg WebAssembly est empaqueté localement dans l'extension : aucun code de traitement n'est chargé depuis un CDN. Son premier démarrage peut prendre quelques secondes. Le moteur est volumineux (environ 24 Mo de WebAssembly).
+
+## Sécurité et limites
+
+- Aucun DRM, chiffrement HLS, mécanisme d'authentification ou contrôle d'accès n'est contourné. Les playlists HLS chiffrées sont refusées.
+- Les flux HLS en direct ne sont pas pris en charge ; seuls les flux VOD terminés peuvent être assemblés.
+- Les URL blob, les flux protégés ou les médias nécessitant une session particulière peuvent rester inaccessibles.
+- Le remuxage consomme de la mémoire, car les segments sont assemblés localement dans le navigateur. Respecte la limite de taille configurée.
+- L'utilisateur doit disposer des droits nécessaires pour télécharger le contenu.
 
 ## Développement
 
@@ -24,14 +33,18 @@ npm run build
 
 Le dossier généré est `dist/`. Pour charger l'extension, ouvre `chrome://extensions` ou `brave://extensions`, active le mode développeur puis sélectionne **Charger l'extension non empaquetée** et choisis `dist/`. Sur Edge : `edge://extensions`.
 
+Le build copie automatiquement les fichiers FFmpeg WebAssembly depuis les dépendances npm vers `dist/vendor/`.
+
+## Dépendances et licences
+
+- `@ffmpeg/ffmpeg` : MIT.
+- `@ffmpeg/core` : GPL-2.0-or-later. La distribution d'une version compilée de l'extension doit respecter les obligations de cette licence ; consulter les textes de licence des dépendances avant toute redistribution.
+
 ## Permissions
 
 - `webRequest` : observer les métadonnées des réponses réseau.
 - `downloads` : utiliser le gestionnaire de téléchargement du navigateur.
-- `storage` : conserver les médias détectés pendant la session.
+- `storage` : conserver les médias détectés et l'historique.
 - `tabs` et `scripting` : analyser l'onglet actif à la demande.
-- `host_permissions` HTTP(S) : nécessaires à l'observation réseau sur les sites web.
-
-## Limites
-
-Les URL blob, les flux protégés ou les médias nécessitant une session particulière peuvent ne pas être téléchargeables. Les flux adaptatifs et les extracteurs spécialisés seront développés séparément.
+- `offscreen` : effectuer le traitement média dans un document hors écran.
+- `host_permissions` HTTP(S) : nécessaires à l'observation réseau et à la lecture des médias accessibles.
