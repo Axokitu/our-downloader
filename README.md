@@ -5,7 +5,7 @@ Extension open source pour Chrome, Edge et Brave (Chromium, Manifest V3), destin
 ## Fonctionnalités
 
 - Détection des ressources vidéo, audio et sous-titres présentes dans les réponses réseau ou le HTML de la page.
-- Reconnaissance des fichiers directs, des playlists HLS (`.m3u8`) et des manifestes MPEG-DASH (`.mpd`).
+- Reconnaissance des fichiers directs (y compris les réponses YouTube complètes dont le type et la taille sont vérifiés), des playlists HLS (`.m3u8`) et des manifestes MPEG-DASH (`.mpd`).
 - Analyse des playlists HLS VOD : choix de la qualité vidéo, de la piste audio et des sous-titres.
 - Assemblage des pistes vidéo, audio et sous-titres sélectionnées dans un seul fichier Matroska (`.mkv`).
 - Remuxage sans réencodage des pistes vidéo et audio : la qualité originale est conservée. Les sous-titres WebVTT/SRT sont intégrés comme piste sélectionnable.
