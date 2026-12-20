@@ -40,7 +40,8 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
     audioSelect=addSelect(controls,"Piste audio",[{value:"",label:"Audio intégré / ne pas télécharger séparément"},...audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")}))]);
     const preferred=audioChoices.findIndex(t=>t.isDefault);if(preferred>=0)audioSelect.value=String(preferred);
   }
-  const note=document.createElement("p");note.className="download-note";note.textContent="Les pistes audio et vidéo séparées seront enregistrées dans deux fichiers distincts.";if(audioChoices.length)controls.append(note);\n  const download=document.createElement("button");download.className="download hls-download";download.textContent="Télécharger";
+  const note=document.createElement("p");note.className="download-note";note.textContent="Les pistes audio et vidéo séparées seront enregistrées dans deux fichiers distincts.";if(audioChoices.length)controls.append(note);
+  const download=document.createElement("button");download.className="download hls-download";download.textContent="Télécharger";
   const progress=document.createElement("div");progress.className="download-progress";progress.hidden=true;
   const bar=document.createElement("div");bar.className="progress-track";const fill=document.createElement("div");fill.className="progress-fill";bar.append(fill);
   const label=document.createElement("p");label.className="progress-label";progress.append(bar,label);
