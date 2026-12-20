@@ -1,0 +1,68 @@
+import {loadHlsMediaPlaylist} from "../background/hls";
+interface Job {jobId:string;videoUrl:string;audioUrl?:string;title:string}
+const MAX_TOTAL_BYTES=512*1024*1024;
+function safeName(value:string):string{return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\\s+/g," ").slice(0,100)||"media";}
+function report(jobId:string,progress:number,message:string):void{void chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_PROGRESS",jobId,progress,message});}
+async function fetchBytes(url:string,range?:string):Promise<Uint8Array>{
+  const headers:Record<string,string>={};
+  if(range){
+    const match=/^(\\d+)(?:@(\\d+))?$/.exec(range);
+    if(!match)throw new Error("Plage d'octets invalide.");
+    const length=Number(match[1]);const start=Number(match[2]??0);
+    headers.Range=`bytes=${start}-${start+length-1}`;
+  }
+  const response=await fetch(url,{credentials:"omit",redirect:"follow",headers});
+  if(!response.ok)throw new Error("Un segment est inaccessible (HTTP "+response.status+").");
+  const buffer=await response.arrayBuffer();
+  if(range){
+    const match=/^(\\d+)(?:@(\\d+))?$/.exec(range)!;
+    if(buffer.byteLength!==Number(match[1]))throw new Error("Réponse partielle inattendue pour un segment.");
+  }
+  return new Uint8Array(buffer);
+}
+async function downloadOne(url:string,name:string,onProgress:(done:number,total:number)=>void):Promise<void>{
+  const playlist=await loadHlsMediaPlaylist(url);
+  if(!playlist.ended)throw new Error("Flux en direct : seuls les flux terminés (VOD) sont pris en charge pour le moment.");
+  const parts:BlobPart[]=[];let totalBytes=0;let done=0;
+  if(playlist.initMap){
+    const init=await fetchBytes(playlist.initMap.url,playlist.initMap.range);
+    totalBytes+=init.byteLength;if(totalBytes>MAX_TOTAL_BYTES)throw new Error("Fichier supérieur à la limite temporaire de 512 Mo.");
+    parts.push(init as BlobPart);
+  }
+  for(const segment of playlist.segments){
+    const data=await fetchBytes(segment.url,segment.range);
+    totalBytes+=data.byteLength;
+    if(totalBytes>MAX_TOTAL_BYTES)throw new Error("Fichier supérieur à la limite temporaire de 512 Mo.");
+    parts.push(data as BlobPart);done++;onProgress(done,playlist.segments.length);
+  }
+  const isMp4=Boolean(playlist.initMap);
+  const blob=new Blob(parts,{type:isMp4?"video/mp4":"video/mp2t"});
+  const objectUrl=URL.createObjectURL(blob);
+  try{
+    await chrome.downloads.download({url:objectUrl,filename:name,saveAs:true});
+  }catch(error){URL.revokeObjectURL(objectUrl);throw error;}
+  // Keep the object URL alive while the browser consumes it.
+  setTimeout(()=>URL.revokeObjectURL(objectUrl),10*60*1000);
+}
+chrome.runtime.onMessage.addListener((message)=>{
+  if(message?.type!=="OFFSCREEN_HLS_START")return;
+  const job=message.job as Job;
+  void (async()=>{
+    try{
+      const video=await loadHlsMediaPlaylist(job.videoUrl);
+      if(!video.ended)throw new Error("Flux en direct : seuls les flux terminés sont pris en charge.");
+      const audio=job.audioUrl?await loadHlsMediaPlaylist(job.audioUrl):undefined;
+      if(audio&&!audio.ended)throw new Error("La piste audio est un flux en direct, téléchargement annulé.");
+      const total=video.segments.length+(audio?.segments.length??0);
+      if(total>5000)throw new Error("Trop de segments pour un seul téléchargement.");
+      let completed=0;
+      const progress=(done:number,count:number)=>{completed=done+(completed-(completed%Math.max(count,1)));report(job.jobId,Math.min(95,Math.round(completed/Math.max(total,1)*90)),"Téléchargement des segments…");};
+      report(job.jobId,1,"Préparation des playlists…");
+      await downloadOne(job.videoUrl,safeName(job.title)+"-video"+(video.initMap?".mp4":".ts"),(d)=>{completed=d;report(job.jobId,Math.round(d/Math.max(total,1)*85),"Téléchargement vidéo…");});
+      if(audio){
+        await downloadOne(job.audioUrl!,safeName(job.title)+"-audio"+(audio.initMap?".mp4":".ts"),(d)=>{report(job.jobId,Math.min(95,Math.round((video.segments.length+d)/Math.max(total,1)*90)),"Téléchargement audio…");});
+      }
+      report(job.jobId,100,audio?"Terminé : vidéo et audio téléchargés séparément.":"Terminé : fichier téléchargé.");
+    }catch(error){report(job.jobId,0,error instanceof Error?error.message:"Échec du téléchargement HLS.");}
+  })();
+});
