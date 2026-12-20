@@ -60,10 +60,17 @@ function render(items:MediaCandidate[]):void{
       const button=document.createElement("button");button.className="download";button.textContent="Analyser";
       button.addEventListener("click",()=>{void inspectHls(item.url,item.title,row);});row.append(button);
     }else{const tag=document.createElement("span");tag.className="tag";
-      if(/\.googlevideo\.com$/i.test(new URL(item.url).hostname)){
+      let isYouTube=false;
+      try{isYouTube=/\.googlevideo\.com$/i.test(new URL(item.url).hostname);}catch{/* Ignore malformed media URLs. */}
+      if(isYouTube){
         const isUmp=item.title.toLowerCase().includes("transport ump")||item.debugInfo?.toLowerCase().includes("application/vnd.yt-ump");
         const streamType=item.title.toLowerCase().includes("flux audio")?"audio":item.title.toLowerCase().includes("flux vidéo")?"vidéo":"adaptatif";
-        tag.textContent=isUmp?"Transport YouTube UMP détecté · format non pris en charge pour le moment.":"Flux "+streamType+" YouTube détecté · assemblage non pris en charge pour le moment.";
+        if(isUmp){
+          tag.textContent="Non téléchargeable : YouTube utilise le transport UMP. Our Downloader ne prend pas en charge ce format.";
+          tag.title="Le flux est détecté, mais il ne s'agit pas d'un fichier audio ou vidéo direct accessible.";
+        }else{
+          tag.textContent="Flux "+streamType+" YouTube détecté · format adaptatif non pris en charge.";
+        }
       }else{tag.textContent="Manifest DASH · analyse à venir";}
       row.append(tag);
     }
