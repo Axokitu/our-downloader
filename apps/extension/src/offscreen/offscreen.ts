@@ -63,7 +63,7 @@ async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,
     headers.Range="bytes="+start+"-"+(start+expectedLength-1);
   }
   const request:RequestInit={credentials:"include",redirect:"follow",headers};
-  if(pageUrl&&/^https?:\\/\\//i.test(pageUrl))request.referrer=pageUrl;
+  if(pageUrl){try{const protocol=new URL(pageUrl).protocol;if(protocol==="http:"||protocol==="https:")request.referrer=pageUrl;}catch{/* Ignore an invalid source-page URL. */}}
   let response:Response;
   try{response=await fetch(url,request);}
   catch(error){throw new Error("Échec de récupération d'un segment sur "+new URL(url).host+" : le serveur peut exiger la session de la page ou bloquer la requête (CORS/référent). "+(error instanceof Error?error.message:""));}
@@ -103,7 +103,7 @@ async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:
 }
 async function downloadSubtitle(url:string,maxFileBytes:number,pageUrl?:string):Promise<DownloadedSubtitle>{
   const request:RequestInit={credentials:"include",redirect:"follow"};
-  if(pageUrl&&/^https?:\\/\\//i.test(pageUrl))request.referrer=pageUrl;
+  if(pageUrl){try{const protocol=new URL(pageUrl).protocol;if(protocol==="http:"||protocol==="https:")request.referrer=pageUrl;}catch{/* Ignore an invalid source-page URL. */}}
   let response:Response;
   try{response=await fetch(url,request);}
   catch(error){throw new Error("Impossible de récupérer les sous-titres sur "+new URL(url).host+" : accès réseau refusé (CORS, session ou référent). "+(error instanceof Error?error.message:""));}
