@@ -56,10 +56,10 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
   const audioChoices=variantGroup?audioTracks.filter(t=>Boolean(t.url)&&t.groupId===variantGroup):[];
   let audioSelect:HTMLSelectElement|undefined;
   if(audioChoices.length){
-    audioSelect=addSelect(controls,"Piste audio",[{value:"",label:"Audio intégré / ne pas télécharger séparément"},...audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")}))]);
-    const preferred=audioChoices.findIndex(t=>t.isDefault);if(preferred>=0)audioSelect.value=String(preferred);
+    audioSelect=addSelect(controls,"Piste audio",audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")}))]);
+    const preferred=audioChoices.findIndex(t=>t.isDefault);audioSelect.value=String(preferred>=0?preferred:0);
   }
-  const note=document.createElement("p");note.className="download-note";note.textContent="Les pistes audio et vidéo séparées seront enregistrées dans deux fichiers distincts.";if(audioChoices.length)controls.append(note);
+  const note=document.createElement("p");note.className="download-note";note.textContent="Cette qualité utilise une piste audio séparée : elle sera téléchargée automatiquement dans un second fichier.";if(audioChoices.length)controls.append(note);
   const download=document.createElement("button");download.className="download hls-download";download.textContent="Télécharger";
   const progress=document.createElement("div");progress.className="download-progress";progress.hidden=true;
   const bar=document.createElement("div");bar.className="progress-track";const fill=document.createElement("div");fill.className="progress-fill";bar.append(fill);
