@@ -17,16 +17,11 @@ function isTechnicalAsset(url:string):boolean {
   if (/^(open|close|success|failure|error|warning|no[_-]?input|notification|click|hover|confirm)([-_.]|$)/i.test(name)) return true;
   return false;
 }
-function isYouTubePlaybackUrl(url:string):boolean {
-  try {
-    const parsed=new URL(url);
-    return /(^|\.)googlevideo\.com$/i.test(parsed.hostname) && parsed.pathname.toLowerCase()==="/videoplayback";
-  } catch { return false; }
-}
+
+/** Legacy v0.2.3 strategy: classify responses from Content-Type and URL extension only. */
 function classify(url:string,mime:string):MediaKind {
   const type=mime.toLowerCase().split(";")[0].trim();
   const path=pathnameOf(url);
-  if(isYouTubePlaybackUrl(url))return "dash";
   if(type.includes("mpegurl")||type.includes("vnd.apple.mpegurl")||path.endsWith(".m3u8"))return "hls";
   if(type.includes("dash+xml")||path.endsWith(".mpd"))return "dash";
   if(type.includes("text/vtt")||type.includes("subrip")||type.includes("ttml")||/\.(vtt|srt|ass|ssa|ttml|dfxp)$/.test(path))return "subtitle";
@@ -36,53 +31,10 @@ function classify(url:string,mime:string):MediaKind {
 }
 function idFor(url:string):string{return url.slice(0,240)+":"+url.length;}
 
-/**
- * Only accept a YouTube response as a standalone file when the browser received
- * the complete response and both declared lengths agree. Fragment/range requests
- * and UMP payloads remain unsupported.
- */
-function youtubeDirectFileKind(url:string,responseMime:string,contentLength:string|undefined,contentRange:string|undefined,statusCode:number):MediaKind|undefined{
-  // Reuse the simple direct-file path from the early detector, but only when
-  // the browser received a complete HTTP response rather than a range/segment.
-  if(!isYouTubePlaybackUrl(url)||statusCode!==200||!contentLength||!/^\d+$/.test(contentLength)||Number(contentLength)<=0||contentRange)return undefined;
-  try{
-    const params=new URL(url).searchParams;
-    if(params.has("range")||params.has("sq"))return undefined;
-    const actualMime=responseMime.toLowerCase().split(";")[0].trim();
-    if(actualMime.startsWith("video/"))return "video";
-    if(actualMime.startsWith("audio/"))return "audio";
-    return undefined;
-  }catch{return undefined;}
-}
-
-function isYouTubeUmp(candidate:MediaCandidate):boolean{
-  return isYouTubePlaybackUrl(candidate.url)&&(
-    candidate.title.toLowerCase().includes("transport ump")||
-    candidate.mimeType.toLowerCase().includes("application/vnd.yt-ump")
-  );
-}
-function youtubeStreamKey(candidate:MediaCandidate):string|undefined{
-  if(!isYouTubePlaybackUrl(candidate.url))return undefined;
-  if(isYouTubeUmp(candidate))return "youtube-ump:"+candidate.tabId;
-  try{
-    const parsed=new URL(candidate.url);
-    const itag=parsed.searchParams.get("itag");
-    return itag?"youtube:"+candidate.tabId+":"+itag:"youtube-unknown:"+candidate.tabId+":"+parsed.hostname+parsed.pathname;
-  }catch{return undefined;}
-}
-
 async function storeNow(candidate:MediaCandidate):Promise<void>{
   const data=await chrome.storage.session.get(KEY);
   const all=(data[KEY] as MediaCandidate[]|undefined)??[];
-  const streamKey=youtubeStreamKey(candidate);
-  const unique=all.filter(x=>{
-    if(x.tabId!==candidate.tabId)return true;
-    if(x.url===candidate.url)return false;
-    // Once UMP is confirmed, replace every provisional YouTube request for this tab
-    // with one explanatory entry instead of listing each adaptive component.
-    if(isYouTubeUmp(candidate)&&isYouTubePlaybackUrl(x.url))return false;
-    return !streamKey||youtubeStreamKey(x)!==streamKey;
-  });
+  const unique=all.filter(x=>!(x.tabId===candidate.tabId&&x.url===candidate.url));
   const other=unique.filter(x=>x.tabId!==candidate.tabId);
   const current=unique.filter(x=>x.tabId===candidate.tabId).slice(-(LIMIT-1));
   await chrome.storage.session.set({[KEY]:other.concat(current,candidate)});
@@ -95,50 +47,20 @@ function store(candidate:MediaCandidate):Promise<void>{
   return operation;
 }
 export function startMediaDetector():void{
-  if(!chrome.webRequest.onHeadersReceived.hasListener(onHeadersReceived)){
-    chrome.webRequest.onHeadersReceived.addListener(onHeadersReceived,{urls:["http://*/*","https://*/*"]},["responseHeaders"]);
-  }
-  if(!chrome.webRequest.onBeforeRequest.hasListener(onBeforeRequest)){
-    chrome.webRequest.onBeforeRequest.addListener(onBeforeRequest,{urls:["http://*/*","https://*/*"]});
-  }
-}
-function onBeforeRequest(details:chrome.webRequest.WebRequestBodyDetails):void{
-  if(details.tabId<0||!isYouTubePlaybackUrl(details.url))return;
-  let title="YouTube · flux adaptatif";
-  try{
-    const declaredMime=(new URL(details.url).searchParams.get("mime")??"").toLowerCase();
-    title="YouTube · "+(declaredMime.startsWith("audio/")?"flux audio adaptatif":declaredMime.startsWith("video/")?"flux vidéo adaptatif":"flux adaptatif (type à confirmer)");
-  }catch{/* Keep the generic title. */}
-  void store({id:idFor(details.url),tabId:details.tabId,url:details.url,kind:"dash",mimeType:"",
-    title,source:"network",seenAt:Date.now()});
+  if(chrome.webRequest.onHeadersReceived.hasListener(onHeadersReceived))return;
+  chrome.webRequest.onHeadersReceived.addListener(onHeadersReceived,{urls:["http://*/*","https://*/*"]},["responseHeaders"]);
 }
 function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):void{
   if(details.tabId<0)return;
   const headers=details.responseHeaders??[];
   const mime=headers.find(x=>x.name.toLowerCase()==="content-type")?.value??"";
-  const length=headers.find(x=>x.name.toLowerCase()==="content-length")?.value;
-  const contentRange=headers.find(x=>x.name.toLowerCase()==="content-range")?.value;
-  const directKind=youtubeDirectFileKind(details.url,mime,length,contentRange,details.statusCode);
-  const kind=directKind??classify(details.url,mime);
+  const kind=classify(details.url,mime);
   if(kind==="unknown"||isTechnicalAsset(details.url)||/\.(ts|m4s|cmfv|cmfa)$/.test(pathnameOf(details.url)))return;
+  const length=headers.find(x=>x.name.toLowerCase()==="content-length")?.value;
   const size=length&&/^\d+$/.test(length)?Number(length):undefined;
   if(kind==="audio"&&size!==undefined&&size<12*1024)return;
-  let title=pathnameOf(details.url).split("/").pop()||"Média sans nom";
-  if(isYouTubePlaybackUrl(details.url)){
-    if(directKind==="video")title="YouTube · fichier vidéo direct";
-    else if(directKind==="audio")title="YouTube · fichier audio direct";
-    else if(kind==="dash"){
-      try {
-        const parsed=new URL(details.url);
-        const declaredMime=(parsed.searchParams.get("mime")??mime).toLowerCase();
-        title=declaredMime.includes("application/vnd.yt-ump")?"YouTube · transport UMP":
-          declaredMime.startsWith("audio/")?"YouTube · flux audio adaptatif":
-          declaredMime.startsWith("video/")?"YouTube · flux vidéo adaptatif":"YouTube · flux adaptatif (type à confirmer)";
-      } catch { /* Keep the fallback title. */ }
-    }
-  }
   void store({id:idFor(details.url),tabId:details.tabId,url:details.url,kind,mimeType:mime,
-    size,title,source:"network",seenAt:Date.now()});
+    size,title:pathnameOf(details.url).split("/").pop()||"Média sans nom",source:"network",seenAt:Date.now()});
 }
 export async function addPageCandidates(tabId:number,items:Array<{url:string;kind:MediaKind;mimeType?:string;title?:string}>):Promise<void>{
   for(const item of items.slice(0,LIMIT)){
