@@ -9,7 +9,8 @@ const list=document.querySelector<HTMLElement>("#media-list")!;
 const count=document.querySelector<HTMLElement>("#count")!;
 const pageLabel=document.querySelector<HTMLElement>("#page-label")!;
 const jobsList=document.querySelector<HTMLElement>("#download-jobs")!;
-let activeTabId:number|undefined;\nlet detectedSubtitleFiles:MediaCandidate[]=[];
+let activeTabId:number|undefined;
+let detectedSubtitleFiles:MediaCandidate[]=[];
 let activePageTitle="";
 function renderJobs(jobs:DownloadJob[]):void{
   jobsList.replaceChildren();
@@ -29,6 +30,7 @@ function renderJobs(jobs:DownloadJob[]):void{
 async function refreshJobs():Promise<void>{const result=await chrome.runtime.sendMessage({type:"GET_HLS_JOBS"}) as {jobs:DownloadJob[]};renderJobs(result.jobs??[]);}
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes.hlsDownloadJobs)renderJobs((changes.hlsDownloadJobs.newValue??[]) as DownloadJob[]);});
 function render(items:MediaCandidate[]):void{
+  detectedSubtitleFiles=items.filter(item=>item.kind==="subtitle");
   count.textContent=String(items.length);clearButton.disabled=items.length===0;list.replaceChildren();
   if(!items.length){const p=document.createElement("p");p.className="empty";p.textContent="Aucun média détecté pour le moment.";list.append(p);return;}
   [...items].reverse().forEach(item=>{
@@ -63,10 +65,11 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
     audioSelect=addSelect(controls,"Piste audio",audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")})));
     const preferred=audioChoices.findIndex(t=>t.isDefault);audioSelect.value=String(preferred>=0?preferred:0);
   }
-  const groupedSubtitles=subtitleGroup?subtitleTracks.filter(t=>Boolean(t.url)&&t.groupId===subtitleGroup):[];\n  const hlsSubtitleChoices=groupedSubtitles.length?groupedSubtitles:subtitleTracks.filter(t=>Boolean(t.url));
+  const groupedSubtitles=subtitleGroup?subtitleTracks.filter(t=>Boolean(t.url)&&t.groupId===subtitleGroup):[];
+  const hlsSubtitleChoices=groupedSubtitles.length?groupedSubtitles:subtitleTracks.filter(t=>Boolean(t.url));
   const detectedChoices=detectedSubtitleFiles.map(item=>({
     name:item.title,
-    language:(item.title.match(/[_-]([a-z]{2})(?:\\.[^.]+)?$/i)?.[1]??undefined)?.toLowerCase(),
+    language:(item.title.match(/[_-]([a-z]{2})(?:\.[^.]+)?$/i)?.[1]??undefined)?.toLowerCase(),
     url:item.url,
     forced:false
   }));
