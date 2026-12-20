@@ -15,7 +15,7 @@ async function refresh():Promise<void>{
     if(item.kind==="video"||item.kind==="audio"){
       const button=document.createElement("button");button.className="download";button.textContent="Télécharger";
       button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,saveAs:true});});card.append(button);
-    }else{const badge=document.createElement("span");badge.className="badge";badge.textContent=item.kind==="hls"?"Playlist HLS":"Non pris en charge";card.append(badge);}
+    }else{const badge=document.createElement("span");badge.className="badge";badge.textContent=item.kind==="hls"?"Playlist HLS":item.kind==="dash"?"Manifest DASH":"Non pris en charge";card.append(badge);}
     container.append(card);
   });
 }
