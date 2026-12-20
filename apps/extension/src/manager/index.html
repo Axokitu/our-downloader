@@ -1,4 +1,9 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gestionnaire — Our Downloader</title><script type="module" src="./manager.ts"></script></head>
-<body><main class="manager"><header><div><p class="eyebrow">OUR DOWNLOADER</p><h1>Gestionnaire de médias</h1><p class="subtitle">Médias détectés pendant cette session de navigation.</p></div><button id="clear" class="secondary">Effacer la liste</button></header>
-<section id="items" class="items"><p class="empty">Chargement…</p></section><p class="notice">Les flux HLS sont identifiés mais leur téléchargement n'est pas encore implémenté. Aucun contenu protégé n'est contourné.</p></main></body></html>
+<body><main class="manager">
+<header><div><p class="eyebrow">OUR DOWNLOADER</p><h1>Tableau de bord</h1><p class="subtitle">Suivi des téléchargements et configuration.</p></div></header>
+<section class="panel"><div class="section-head"><div><h2>Téléchargements</h2><p class="hint">Progression en direct et historique des 100 dernières opérations.</p></div><button id="clear-history" class="secondary">Effacer l'historique terminé</button></div><div id="jobs" class="jobs"><p class="empty">Chargement…</p></div></section>
+<section class="panel"><div class="section-head"><div><h2>Paramètres</h2><p class="hint">Limite appliquée individuellement à chaque fichier audio ou vidéo HLS.</p></div></div>
+<form id="settings-form" class="settings"><label for="max-file-size">Taille maximale par fichier (Mo)</label><div class="setting-row"><input id="max-file-size" type="number" min="50" max="4096" step="50" value="512" required><span>50 à 4096 Mo</span><button class="primary" type="submit">Enregistrer</button></div><p id="settings-status" class="hint" role="status">Valeur par défaut : 512 Mo.</p></form></section>
+<section class="panel"><div class="section-head"><div><h2>Médias détectés</h2><p class="hint">Flux repérés pendant cette session de navigation.</p></div><button id="clear-media" class="secondary">Effacer la liste</button></div><section id="items" class="items"><p class="empty">Chargement…</p></section></section>
+<p class="notice">Les flux protégés par DRM ou chiffrés ne sont pas contournés. Les limites s'appliquent aux téléchargements HLS pris en charge.</p></main></body></html>
