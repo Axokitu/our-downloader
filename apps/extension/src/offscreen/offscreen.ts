@@ -1,12 +1,6 @@
 import {loadHlsMediaPlaylist} from "../background/hls";
 interface Job {jobId:string;videoUrl:string;audioUrl?:string;title:string;fileSuffix?:"video"|"flux"}
 const MAX_TOTAL_BYTES=512*1024*1024;
-const activeObjectUrls=new Map<number,string>();
-chrome.downloads.onChanged.addListener(delta=>{
-  if((delta.state?.current==="complete"||delta.state?.current==="interrupted")&&activeObjectUrls.has(delta.id)){
-    const url=activeObjectUrls.get(delta.id)!;activeObjectUrls.delete(delta.id);URL.revokeObjectURL(url);
-  }
-});
 function safeName(value:string):string{return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\s+/g," ").replace(/\.(m3u8|mp4|ts)$/i,"").slice(0,100)||"media";}
 function report(jobId:string,progress:number,message:string):void{void chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_PROGRESS",jobId,progress,message});}
 async function fetchBytes(url:string,range?:string):Promise<Uint8Array>{
@@ -46,9 +40,16 @@ async function downloadOne(url:string,name:string,onProgress:(done:number,total:
   const blob=new Blob(parts,{type:isMp4?"video/mp4":"video/mp2t"});
   const objectUrl=URL.createObjectURL(blob);
   try{
-    const downloadId=await chrome.downloads.download({url:objectUrl,filename:name,saveAs:true});
-    activeObjectUrls.set(downloadId,objectUrl);
-    setTimeout(()=>{if(activeObjectUrls.has(downloadId)){activeObjectUrls.delete(downloadId);URL.revokeObjectURL(objectUrl);}},30*60*1000);
+    const anchor=document.createElement("a");
+    anchor.href=objectUrl;
+    anchor.download=name;
+    anchor.style.display="none";
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    // L'URL Blob appartient à ce document offscreen : la conserver assez longtemps
+    // pour que le navigateur commence et termine la lecture du téléchargement.
+    setTimeout(()=>URL.revokeObjectURL(objectUrl),30*60*1000);
   }catch(error){URL.revokeObjectURL(objectUrl);throw error;}
 }
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
