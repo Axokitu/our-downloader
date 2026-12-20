@@ -2,13 +2,14 @@ import "./popup.css";
 import type {MediaCandidate} from "../background/detector";
 interface HlsResult {ok:boolean;type:string;message:string;variants:Array<{url:string;label:string;resolution?:string;bandwidth?:number;videoCodec?:string;audioCodec?:string;frameRate?:number}>;audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string}>;segmentCount?:number;durationSeconds?:number}
 const scanButton=document.querySelector<HTMLButtonElement>("#scan")!;
+const clearButton=document.querySelector<HTMLButtonElement>("#clear-media")!;
 const status=document.querySelector<HTMLElement>("#status")!;
 const list=document.querySelector<HTMLElement>("#media-list")!;
 const count=document.querySelector<HTMLElement>("#count")!;
 const pageLabel=document.querySelector<HTMLElement>("#page-label")!;
 let activeTabId:number|undefined;
 function render(items:MediaCandidate[]):void{
-  count.textContent=String(items.length);list.replaceChildren();
+  count.textContent=String(items.length);clearButton.disabled=items.length===0;list.replaceChildren();
   if(!items.length){const p=document.createElement("p");p.className="empty";p.textContent="Aucun média détecté pour le moment.";list.append(p);return;}
   [...items].reverse().forEach(item=>{
     const row=document.createElement("article");row.className="media-item";
@@ -50,6 +51,18 @@ async function inspectHls(url:string,row:HTMLElement):Promise<void>{
   }catch{details.textContent="Erreur lors de l'analyse de la playlist.";}
 }
 async function refresh():Promise<void>{const response=await chrome.runtime.sendMessage({type:"GET_MEDIA",tabId:activeTabId}) as {items:MediaCandidate[]};render(response.items??[]);}
+async function clearCurrentTab():Promise<void>{
+  if(activeTabId===undefined)return;
+  clearButton.disabled=true;
+  try{
+    await chrome.runtime.sendMessage({type:"CLEAR_MEDIA",tabId:activeTabId});
+    await refresh();
+    status.textContent="Liste des médias de cet onglet effacée.";
+  }catch{
+    status.textContent="Impossible d'effacer la liste. Réessaie.";
+    await refresh();
+  }
+}
 async function scan():Promise<void>{
   const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
   if(!tab?.id||!tab.url){status.textContent="Cette page ne peut pas être analysée.";return;}
@@ -61,5 +74,6 @@ async function scan():Promise<void>{
   catch{status.textContent="Impossible d'analyser cette page (onglet protégé ou inaccessible).";}
 }
 scanButton.addEventListener("click",()=>{void scan();});
+clearButton.addEventListener("click",()=>{void clearCurrentTab();});
 document.querySelector<HTMLButtonElement>("#open-manager")!.addEventListener("click",()=>{void chrome.tabs.create({url:chrome.runtime.getURL("manager/index.html")});});
 void chrome.tabs.query({active:true,currentWindow:true}).then(([tab])=>{activeTabId=tab?.id;pageLabel.textContent=tab?.title?tab.title.slice(0,60):"Analyse des médias de la page";return refresh();});
