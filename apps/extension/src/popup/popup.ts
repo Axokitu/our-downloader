@@ -31,13 +31,11 @@ async function scan():Promise<void>{
   activeTabId=tab.id;
   let origin:string;try{origin=new URL(tab.url).origin;}catch{status.textContent="Page spéciale du navigateur : accès refusé.";return;}
   if(!origin.startsWith("http")){status.textContent="Seules les pages HTTP(S) sont prises en charge.";return;}
-  const granted=await chrome.permissions.request({origins:[origin+"/*"]});
-  if(!granted){status.textContent="Autorisation refusée. Aucun accès accordé.";return;}
   status.textContent="Analyse en cours…";
   try{
     await chrome.scripting.executeScript({target:{tabId:tab.id},files:["assets/page-scanner.js"]});
     await new Promise(resolve=>setTimeout(resolve,300));await refresh();
-    status.textContent="Analyse terminée. La détection réseau continue sur ce domaine autorisé.";
+    status.textContent="Analyse terminée. La détection réseau est active sur les pages HTTP(S).";
   }catch{status.textContent="Impossible d'analyser cette page (onglet protégé ou inaccessible).";}
 }
 scanButton.addEventListener("click",()=>{void scan();});
