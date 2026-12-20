@@ -30,7 +30,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   if(message.type==="HLS_DOWNLOAD_PROGRESS"&&typeof message.jobId==="string"){
     const progress=Number(message.progress??0);
     const status:DownloadJob["status"]=progress===100?"complete":progress===0?"error":"running";
-    void saveJob({jobId:message.jobId,title:String(message.title??"Téléchargement HLS"),progress,message:String(message.message??"Téléchargement…"),status,updatedAt:Date.now()}).then(()=>sendResponse({ok:true}));
+    void (async()=>{const stored=await chrome.storage.local.get(JOBS_KEY);const previous=((stored[JOBS_KEY]??[]) as DownloadJob[]).find(job=>job.jobId===message.jobId);await saveJob({jobId:message.jobId,title:String(message.title??previous?.title??"Téléchargement HLS"),progress,message:String(message.message??"Téléchargement…"),status,updatedAt:Date.now()});sendResponse({ok:true});})();
     return true;
   }
   if(message.type==="HLS_DOWNLOAD_START"&&message.job&&typeof message.job.videoUrl==="string"){
