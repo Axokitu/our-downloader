@@ -13,6 +13,7 @@ interface Job {
   audioLanguage?:string;
   subtitleName?:string;
   subtitleLanguage?:string;
+  pageUrl?:string;
 }
 interface DownloadedPlaylist {data:Uint8Array;extension:"mp4"|"ts"}
 interface DownloadedSubtitle {data:Uint8Array;extension:"vtt"|"srt"}
@@ -51,7 +52,7 @@ async function getFfmpeg():Promise<FFmpeg>{
   }
   return ffmpegLoading;
 }
-async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number):Promise<Uint8Array>{
+async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,pageUrl?:string):Promise<Uint8Array>{
   const headers:Record<string,string>={};
   let expectedLength:number|undefined;
   if(range){
@@ -61,7 +62,11 @@ async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number)
     const start=Number(match[2]);
     headers.Range="bytes="+start+"-"+(start+expectedLength-1);
   }
-  const response=await fetch(url,{credentials:"omit",redirect:"follow",headers});
+  const request:RequestInit={credentials:"include",redirect:"follow",headers};
+  if(pageUrl&&/^https?:\\/\\//i.test(pageUrl))request.referrer=pageUrl;
+  let response:Response;
+  try{response=await fetch(url,request);}
+  catch(error){throw new Error("Échec de récupération d'un segment sur "+new URL(url).host+" : le serveur peut exiger la session de la page ou bloquer la requête (CORS/référent). "+(error instanceof Error?error.message:""));}
   if(!response.ok)throw new Error("Un segment est inaccessible (HTTP "+response.status+").");
   if(range&&response.status!==206)throw new Error("Le serveur ne respecte pas la plage d'octets demandée.");
   const length=Number(response.headers.get("content-length")||0);
@@ -71,20 +76,20 @@ async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number)
   if(expectedLength!==undefined&&buffer.byteLength!==expectedLength)throw new Error("Réponse partielle inattendue pour un segment.");
   return new Uint8Array(buffer);
 }
-async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:number,total:number)=>void):Promise<DownloadedPlaylist>{
-  const playlist=await loadHlsMediaPlaylist(url);
+async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:number,total:number)=>void,pageUrl?:string):Promise<DownloadedPlaylist>{
+  const playlist=await loadHlsMediaPlaylist(url,pageUrl);
   if(!playlist.ended)throw new Error("Flux en direct : seuls les flux terminés (VOD) sont pris en charge.");
   const parts:Uint8Array[]=[];
   let totalBytes=0;
   let done=0;
   if(playlist.initMap){
-    const init=await fetchBytes(playlist.initMap.url,playlist.initMap.range,maxFileBytes);
+    const init=await fetchBytes(playlist.initMap.url,playlist.initMap.range,maxFileBytes,pageUrl);
     totalBytes+=init.byteLength;
     if(totalBytes>maxFileBytes)throw new Error("La taille dépasse la limite configurée.");
     parts.push(init);
   }
   for(const segment of playlist.segments){
-    const data=await fetchBytes(segment.url,segment.range,maxFileBytes-totalBytes);
+    const data=await fetchBytes(segment.url,segment.range,maxFileBytes-totalBytes,pageUrl);
     totalBytes+=data.byteLength;
     if(totalBytes>maxFileBytes)throw new Error("La taille dépasse la limite configurée.");
     parts.push(data);
@@ -96,18 +101,22 @@ async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:
   for(const part of parts){merged.set(part,offset);offset+=part.byteLength;}
   return {data:merged,extension:playlist.initMap?"mp4":"ts"};
 }
-async function downloadSubtitle(url:string,maxFileBytes:number):Promise<DownloadedSubtitle>{
-  const response=await fetch(url,{credentials:"omit",redirect:"follow"});
+async function downloadSubtitle(url:string,maxFileBytes:number,pageUrl?:string):Promise<DownloadedSubtitle>{
+  const request:RequestInit={credentials:"include",redirect:"follow"};
+  if(pageUrl&&/^https?:\\/\\//i.test(pageUrl))request.referrer=pageUrl;
+  let response:Response;
+  try{response=await fetch(url,request);}
+  catch(error){throw new Error("Impossible de récupérer les sous-titres sur "+new URL(url).host+" : accès réseau refusé (CORS, session ou référent). "+(error instanceof Error?error.message:""));}
   if(!response.ok)throw new Error("Sous-titres inaccessibles (HTTP "+response.status+").");
   const body=await response.text();
   if(new TextEncoder().encode(body).byteLength>maxFileBytes)throw new Error("Sous-titres supérieurs à la limite configurée.");
   if(body.trimStart().startsWith("#EXTM3U")){
-    const playlist=await loadHlsMediaPlaylist(url);
+    const playlist=await loadHlsMediaPlaylist(url,pageUrl);
     if(!playlist.ended)throw new Error("Playlist de sous-titres en direct non prise en charge.");
     const chunks:string[]=[];
     let bytes=0;
     for(const segment of playlist.segments){
-      const data=await fetchBytes(segment.url,segment.range,maxFileBytes-bytes);
+      const data=await fetchBytes(segment.url,segment.range,maxFileBytes-bytes,pageUrl);
       bytes+=data.byteLength;
       if(bytes>maxFileBytes)throw new Error("Sous-titres supérieurs à la limite configurée.");
       let part=new TextDecoder().decode(data).replace(/^\uFEFF/,"").trim();
@@ -186,9 +195,9 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   void (async()=>{
     try{
       const maxFileBytes=getMaxFileBytes(job);
-      const videoPlaylist=await loadHlsMediaPlaylist(job.videoUrl);
+      const videoPlaylist=await loadHlsMediaPlaylist(job.videoUrl,job.pageUrl);
       if(!videoPlaylist.ended)throw new Error("Flux en direct : seuls les flux terminés sont pris en charge.");
-      const audioPlaylist=job.audioUrl?await loadHlsMediaPlaylist(job.audioUrl):undefined;
+      const audioPlaylist=job.audioUrl?await loadHlsMediaPlaylist(job.audioUrl,job.pageUrl):undefined;
       if(audioPlaylist&&!audioPlaylist.ended)throw new Error("La piste audio est un flux en direct, téléchargement annulé.");
       const totalSegments=videoPlaylist.segments.length+(audioPlaylist?.segments.length??0);
       if(totalSegments>5000)throw new Error("Trop de segments pour un seul téléchargement.");
@@ -196,24 +205,28 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
       let downloadedBytes=0;
       const video=await downloadPlaylist(job.videoUrl,maxFileBytes,(done,total)=>{
         report(job,Math.round(5+done/Math.max(total,1)*40),"Téléchargement vidéo…");
-      });
+      },job.pageUrl);
       downloadedBytes+=video.data.byteLength;
       if(downloadedBytes>maxFileBytes)throw new Error("La taille cumulée dépasse la limite configurée.");
       let audio:DownloadedPlaylist|undefined;
       if(job.audioUrl){
         audio=await downloadPlaylist(job.audioUrl,maxFileBytes-downloadedBytes,(done,total)=>{
           report(job,Math.round(48+done/Math.max(total,1)*27),"Téléchargement audio…");
-        });
+        },job.pageUrl);
         downloadedBytes+=audio.data.byteLength;
       }
       let subtitle:DownloadedSubtitle|undefined;
       if(job.subtitleUrl){
         report(job,78,"Téléchargement des sous-titres…");
-        subtitle=await downloadSubtitle(job.subtitleUrl,maxFileBytes-downloadedBytes);
+        subtitle=await downloadSubtitle(job.subtitleUrl,maxFileBytes-downloadedBytes,job.pageUrl);
         downloadedBytes+=subtitle.data.byteLength;
       }
       if(downloadedBytes>maxFileBytes)throw new Error("La taille cumulée des pistes dépasse la limite configurée de "+Math.round(maxFileBytes/1024/1024)+" Mo.");
-      await muxMedia(job,video,audio,subtitle,maxFileBytes);
+      try{await muxMedia(job,video,audio,subtitle,maxFileBytes);}
+      catch(error){
+        if(error instanceof TypeError&&/fetch/i.test(error.message))throw new Error("Le moteur FFmpeg n'a pas pu être chargé localement. Vérifie que le dossier dist/vendor est présent après npm run build, puis recharge l'extension. Détail : "+error.message);
+        throw error;
+      }
       report(job,100,"Fichier MKV assemblé et transmis au navigateur.");
     }catch(error){
       report(job,0,error instanceof Error?error.message:"Échec de l'assemblage HLS.");
