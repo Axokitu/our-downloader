@@ -1,6 +1,12 @@
 import {loadHlsMediaPlaylist} from "../background/hls";
 interface Job {jobId:string;videoUrl:string;audioUrl?:string;title:string;fileSuffix?:"video"|"flux"}
 const MAX_TOTAL_BYTES=512*1024*1024;
+const activeObjectUrls=new Map<number,string>();
+chrome.downloads.onChanged.addListener(delta=>{
+  if((delta.state?.current==="complete"||delta.state?.current==="interrupted")&&activeObjectUrls.has(delta.id)){
+    const url=activeObjectUrls.get(delta.id)!;activeObjectUrls.delete(delta.id);URL.revokeObjectURL(url);
+  }
+});
 function safeName(value:string):string{return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\s+/g," ").slice(0,100)||"media";}
 function report(jobId:string,progress:number,message:string):void{void chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_PROGRESS",jobId,progress,message});}
 async function fetchBytes(url:string,range?:string):Promise<Uint8Array>{
@@ -40,9 +46,10 @@ async function downloadOne(url:string,name:string,onProgress:(done:number,total:
   const blob=new Blob(parts,{type:isMp4?"video/mp4":"video/mp2t"});
   const objectUrl=URL.createObjectURL(blob);
   try{
-    await chrome.downloads.download({url:objectUrl,filename:name,saveAs:true});
+    const downloadId=await chrome.downloads.download({url:objectUrl,filename:name,saveAs:true});
+    activeObjectUrls.set(downloadId,objectUrl);
+    setTimeout(()=>{if(activeObjectUrls.has(downloadId)){activeObjectUrls.delete(downloadId);URL.revokeObjectURL(objectUrl);}},30*60*1000);
   }catch(error){URL.revokeObjectURL(objectUrl);throw error;}
-  setTimeout(()=>URL.revokeObjectURL(objectUrl),10*60*1000);
 }
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   if(message?.type!=="OFFSCREEN_HLS_START")return;
@@ -61,7 +68,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
       if(audio){
         await downloadOne(job.audioUrl!,safeName(job.title)+"-audio"+(audio.initMap?".mp4":".ts"),(d)=>{report(job.jobId,Math.min(95,Math.round((video.segments.length+d)/Math.max(total,1)*90)),"Téléchargement audio…");});
       }
-      report(job.jobId,100,audio?"Terminé : vidéo et audio téléchargés séparément.":"Terminé : fichier téléchargé.");
+      report(job.jobId,100,audio?"Segments récupérés : les fichiers vidéo et audio séparés sont transmis au navigateur.":"Segments récupérés : le fichier est transmis au navigateur.");
     }catch(error){report(job.jobId,0,error instanceof Error?error.message:"Échec du téléchargement HLS.");}
   })();
 });
