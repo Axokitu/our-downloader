@@ -52,14 +52,11 @@ Le build copie automatiquement les fichiers FFmpeg WebAssembly depuis les dépen
 - `offscreen` : effectuer le traitement média dans un document hors écran.
 - `host_permissions` HTTP(S) : nécessaires à l'observation réseau et à la lecture des médias accessibles.
 
+### Version 0.3.5 — détection prudente des fichiers directs YouTube
 
-### Version 0.3.3 — détection des flux adaptatifs YouTube
-
-- Le scanner relève les URL de flux audio/vidéo `googlevideo.com` déjà chargées par la page YouTube, en s'appuyant sur les ressources réellement demandées par le lecteur.
-- Ces flux sont identifiés comme adaptatifs et affichés séparément : ils ne sont pas présentés comme des fichiers autonomes téléchargeables, car YouTube peut les fournir en fragments et avec des paramètres temporaires.
-- Aucun déchiffrement de signature, contournement de DRM ou reconstruction d'URL protégée n'est effectué. L'assemblage de ces flux reste à implémenter dans une étape ultérieure.
-- Correction du passage du contexte de téléchargement aux tentatives de récupération de segments.
-
+- Un flux YouTube n'est proposé au téléchargement direct que si la réponse réseau est un HTTP 200 complet, si son type MIME audio/vidéo correspond au type annoncé dans l'URL et si la taille reçue correspond exactement à la taille totale annoncée.
+- Les requêtes avec paramètres de plage/fragment, les réponses partielles et le transport UMP restent identifiés comme flux adaptatifs non pris en charge.
+- Aucun assemblage de fragments UMP, déchiffrement de signature, reconstruction d'URL ou contournement de protection n'est effectué.
 
 ### Version 0.3.4 — détection réseau YouTube
 
