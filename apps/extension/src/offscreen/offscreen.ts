@@ -28,13 +28,13 @@ async function downloadOne(url:string,name:string,onProgress:(done:number,total:
   if(playlist.initMap){
     const init=await fetchBytes(playlist.initMap.url,playlist.initMap.range);
     totalBytes+=init.byteLength;if(totalBytes>MAX_TOTAL_BYTES)throw new Error("Fichier supérieur à la limite temporaire de 512 Mo.");
-    parts.push(init as BlobPart);
+    parts.push(init.buffer as ArrayBuffer);
   }
   for(const segment of playlist.segments){
     const data=await fetchBytes(segment.url,segment.range);
     totalBytes+=data.byteLength;
     if(totalBytes>MAX_TOTAL_BYTES)throw new Error("Fichier supérieur à la limite temporaire de 512 Mo.");
-    parts.push(data as BlobPart);done++;onProgress(done,playlist.segments.length);
+    parts.push(data.buffer as ArrayBuffer);done++;onProgress(done,playlist.segments.length);
   }
   const isMp4=Boolean(playlist.initMap);
   const blob=new Blob(parts,{type:isMp4?"video/mp4":"video/mp2t"});
@@ -44,9 +44,10 @@ async function downloadOne(url:string,name:string,onProgress:(done:number,total:
   }catch(error){URL.revokeObjectURL(objectUrl);throw error;}
   setTimeout(()=>URL.revokeObjectURL(objectUrl),10*60*1000);
 }
-chrome.runtime.onMessage.addListener((message)=>{
+chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   if(message?.type!=="OFFSCREEN_HLS_START")return;
   const job=message.job as Job;
+  sendResponse({ok:true});
   void (async()=>{
     try{
       const video=await loadHlsMediaPlaylist(job.videoUrl);
