@@ -40,7 +40,10 @@ function render(items:MediaCandidate[]):void{
     if(item.kind==="video"||item.kind==="audio"){
       const button=document.createElement("button");button.className="download";button.textContent="Télécharger";
       button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,saveAs:true}).catch(()=>{status.textContent="Téléchargement impossible : le site peut exiger une session ou protéger ce média.";});});row.append(button);
-    }else if(item.kind==="subtitle"){\n      const button=document.createElement("button");button.className="download";button.textContent="Télécharger les sous-titres";\n      button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,filename:item.title||"sous-titres.vtt",saveAs:true}).catch(()=>{status.textContent="Téléchargement des sous-titres impossible : le site peut exiger une session.";});});row.append(button);\n    }else if(item.kind==="hls"){
+    }else if(item.kind==="subtitle"){
+      const button=document.createElement("button");button.className="download";button.textContent="Télécharger les sous-titres";
+      button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,filename:item.title||"sous-titres.vtt",saveAs:true}).catch(()=>{status.textContent="Téléchargement des sous-titres impossible : le site peut exiger une session.";});});row.append(button);
+    }else if(item.kind==="hls"){
       const button=document.createElement("button");button.className="download";button.textContent="Analyser";
       button.addEventListener("click",()=>{void inspectHls(item.url,item.title,row);});row.append(button);
     }else{const tag=document.createElement("span");tag.className="tag";tag.textContent="Manifest DASH · analyse à venir";row.append(tag);}
