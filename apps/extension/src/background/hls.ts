@@ -68,6 +68,7 @@ export async function analyzeHls(rawUrl:string):Promise<HlsAnalysis>{
   }catch{return {ok:false,type:"error",message:"Lecture impossible (réseau, CORS ou accès requis).",...empty};}
 }
 
+
 export interface HlsMediaPlaylist {
   url:string;
   segments:Array<{url:string;range?:string}>;
@@ -80,7 +81,7 @@ export async function loadHlsMediaPlaylist(rawUrl:string):Promise<HlsMediaPlayli
   if(!response.ok)throw new Error("Playlist inaccessible (HTTP "+response.status+").");
   const body=await response.text();
   if(body.length>1_000_000||!body.trimStart().startsWith("#EXTM3U"))throw new Error("Playlist HLS invalide ou trop volumineuse.");
-  const lines=body.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+  const lines=body.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   if(lines.some(x=>(x.startsWith("#EXT-X-KEY:")||x.startsWith("#EXT-X-SESSION-KEY:"))&&!/METHOD=NONE(?:,|$)/.test(x)))throw new Error("Flux chiffré détecté : téléchargement refusé.");
   if(lines.some(x=>x.startsWith("#EXT-X-STREAM-INF:")))throw new Error("Cette URL est une playlist maître. Sélectionne d'abord une qualité.");
   let initMap:HlsMediaPlaylist["initMap"];
@@ -91,23 +92,23 @@ export async function loadHlsMediaPlaylist(rawUrl:string):Promise<HlsMediaPlayli
     if(line.startsWith("#EXT-X-MAP:")){
       const a=attributes(line);if(!a.URI)throw new Error("Segment d'initialisation invalide.");
       const url=resolveUri(a.URI,response.url||rawUrl);
+      if(!/^https?:\/\//i.test(url))throw new Error("URL de segment non HTTP(S).");
       if(a.BYTERANGE&&!/@/.test(a.BYTERANGE))throw new Error("Plage d'octets implicite non prise en charge pour le segment d'initialisation.");
       initMap={url,range:a.BYTERANGE};
     }else if(line.startsWith("#EXT-X-BYTERANGE:"))pendingRange=line.slice(line.indexOf(":")+1);
     else if(!line.startsWith("#")){
       const url=resolveUri(line,response.url||rawUrl);
-      if(url){
-        let range=pendingRange;
-        if(range){
-          const match=/^(\\d+)(?:@(\\d+))?$/.exec(range);
-          if(!match)throw new Error("Plage d'octets invalide.");
-          const length=Number(match[1]);
-          const start=match[2]!==undefined?Number(match[2]):previousRangeEnd.get(url);
-          if(start===undefined)throw new Error("Décalage de plage d'octets manquant.");
-          range=length+"@"+start;previousRangeEnd.set(url,start+length);
-        }
-        segments.push({url,range});
+      if(!/^https?:\/\//i.test(url))throw new Error("URL de segment non HTTP(S).");
+      let range=pendingRange;
+      if(range){
+        const match=/^(\d+)(?:@(\d+))?$/.exec(range);
+        if(!match)throw new Error("Plage d'octets invalide.");
+        const length=Number(match[1]);
+        const start=match[2]!==undefined?Number(match[2]):previousRangeEnd.get(url);
+        if(start===undefined)throw new Error("Décalage de plage d'octets manquant.");
+        range=length+"@"+start;previousRangeEnd.set(url,start+length);
       }
+      segments.push({url,range});
       pendingRange=undefined;
     }
   }
