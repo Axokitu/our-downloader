@@ -57,7 +57,7 @@ function render(items:MediaCandidate[]):void{
     }else if(item.kind==="hls"){
       const button=document.createElement("button");button.className="download";button.textContent="Analyser";
       button.addEventListener("click",()=>{void inspectHls(item.url,item.title,row);});row.append(button);
-    }else{const tag=document.createElement("span");tag.className="tag";tag.textContent="Manifest DASH · analyse à venir";row.append(tag);}
+    }else{const tag=document.createElement("span");tag.className="tag";tag.textContent=/\.googlevideo\.com$/i.test(new URL(item.url).hostname)?"Flux adaptatif YouTube détecté · assemblage non pris en charge pour le moment.":"Manifest DASH · analyse à venir";row.append(tag);}
     list.append(row);
   });
 }
