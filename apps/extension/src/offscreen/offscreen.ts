@@ -7,7 +7,7 @@ chrome.downloads.onChanged.addListener(delta=>{
     const url=activeObjectUrls.get(delta.id)!;activeObjectUrls.delete(delta.id);URL.revokeObjectURL(url);
   }
 });
-function safeName(value:string):string{return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\s+/g," ").slice(0,100)||"media";}
+function safeName(value:string):string{return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\s+/g," ").replace(/\.(m3u8|mp4|ts)$/i,"").slice(0,100)||"media";}
 function report(jobId:string,progress:number,message:string):void{void chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_PROGRESS",jobId,progress,message});}
 async function fetchBytes(url:string,range?:string):Promise<Uint8Array>{
   const headers:Record<string,string>={};
