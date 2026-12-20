@@ -88,7 +88,7 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
     const track=selected!==""?audioChoices[Number(selected)]:undefined;
     const subtitleIndex=subtitleSelect?.value??"";
     const subtitle=subtitleIndex!==""?subtitleChoices[Number(subtitleIndex)]:undefined;
-    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,videoUrl,audioUrl:track?.url,subtitleUrl:subtitle?.url,title,fileSuffix,audioName:track?.name,audioLanguage:track?.language,subtitleName:subtitle?.name,subtitleLanguage:subtitle?.language}}) as {ok:boolean;error?:string};
+    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,videoUrl,audioUrl:track?.url,subtitleUrl:subtitle?.url,title,fileSuffix,audioName:track?.name,audioLanguage:track?.language,subtitleName:subtitle?.name,subtitleLanguage:subtitle?.language,pageUrl:location.href}}) as {ok:boolean;error?:string};
     if(!result.ok){label.textContent=result.error??"Impossible de démarrer.";download.disabled=false;}
   });
   controls.append(download,progress);details.append(controls);
