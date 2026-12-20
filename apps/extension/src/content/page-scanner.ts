@@ -38,6 +38,25 @@
     const source=node as HTMLSourceElement;
     add(source.src,source.type);
   });
+  // YouTube serves adaptive audio/video through signed googlevideo URLs without file extensions.
+  // Only report URLs already requested by the page; do not reconstruct signatures or bypass player protections.
+  if (/(^|\.)youtube\.com$/i.test(location.hostname)) {
+    for (const entry of performance.getEntriesByType("resource") as PerformanceResourceTiming[]) {
+      try {
+        const mediaUrl = new URL(entry.name);
+        if (!/(^|\.)googlevideo\.com$/i.test(mediaUrl.hostname) || !/\/videoplayback$/i.test(mediaUrl.pathname)) continue;
+        const mime = mediaUrl.searchParams.get("mime") ?? "";
+        if (!mime.startsWith("video/") && !mime.startsWith("audio/")) continue;
+        const itag = mediaUrl.searchParams.get("itag");
+        found.set(mediaUrl.href, {
+          url: mediaUrl.href,
+          kind: "dash",
+          mimeType: mime,
+          title: "YouTube · " + (mime.startsWith("video/") ? "flux vidéo" : "flux audio") + (itag ? " · itag " + itag : "")
+        });
+      } catch { /* Ignore unrelated or malformed resource entries. */ }
+    }
+  }
   // Include explicit media links, but do not scan arbitrary performance resources (often UI sounds).
   document.querySelectorAll("a[href]").forEach(node=>{
     const link=node as HTMLAnchorElement;
