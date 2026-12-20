@@ -56,7 +56,7 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
   const audioChoices=variantGroup?audioTracks.filter(t=>Boolean(t.url)&&t.groupId===variantGroup):[];
   let audioSelect:HTMLSelectElement|undefined;
   if(audioChoices.length){
-    audioSelect=addSelect(controls,"Piste audio",audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")}))]);
+    audioSelect=addSelect(controls,"Piste audio",audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")})));
     const preferred=audioChoices.findIndex(t=>t.isDefault);audioSelect.value=String(preferred>=0?preferred:0);
   }
   const note=document.createElement("p");note.className="download-note";note.textContent="Cette qualité utilise une piste audio séparée : elle sera téléchargée automatiquement dans un second fichier.";if(audioChoices.length)controls.append(note);
