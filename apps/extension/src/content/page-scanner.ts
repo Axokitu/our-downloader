@@ -1,5 +1,5 @@
 (() => {
-  type Found={url:string;kind:"video"|"audio"|"hls"|"dash";mimeType?:string;title?:string};
+  type Found={url:string;kind:"video"|"audio"|"subtitle"|"hls"|"dash";mimeType?:string;title?:string};
   function pathOf(raw:string):string {
     try { return new URL(raw,location.href).pathname.toLowerCase(); }
     catch { return raw.toLowerCase().split("?")[0]; }
@@ -14,6 +14,7 @@
     if(isUiOrInitAsset(url))return undefined;
     if(mime.includes("mpegurl")||path.endsWith(".m3u8"))return "hls";
     if(mime.includes("dash+xml")||path.endsWith(".mpd"))return "dash";
+    if(mime.includes("text/vtt")||mime.includes("subrip")||mime.includes("ttml")||/\\.(vtt|srt|ass|ssa|ttml|dfxp)$/.test(path))return "subtitle";
     if(mime.startsWith("video/")||/\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(path))return "video";
     if(mime.startsWith("audio/")||/\.(mp3|m4a|aac|ogg|opus|wav|flac)$/.test(path))return "audio";
     return undefined;
@@ -29,7 +30,7 @@
     if(media.currentSrc||media.src)add(media.currentSrc||media.src,media.getAttribute("type")??"");
     media.querySelectorAll("source").forEach(source=>add(source.src,source.type));
   });
-  document.querySelectorAll("source[src]").forEach(node=>{
+  document.querySelectorAll("track[src]").forEach(node=>{\n    const track=node as HTMLTrackElement;\n    add(track.src,"text/vtt");\n  });\n  document.querySelectorAll("source[src]").forEach(node=>{
     const source=node as HTMLSourceElement;
     add(source.src,source.type);
   });
