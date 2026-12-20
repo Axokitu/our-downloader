@@ -50,7 +50,9 @@ function render(items:MediaCandidate[]):void{
     const info=document.createElement("div");info.className="media-info";
     const name=document.createElement("strong");name.textContent=item.title;
     const meta=document.createElement("span");meta.textContent=item.kind.toUpperCase()+" · "+(item.size?Math.round(item.size/1024)+" Ko":"Taille inconnue");
-    info.append(name,meta);row.append(info);
+    info.append(name,meta);
+    if(item.debugInfo){const diagnostic=document.createElement("span");diagnostic.className="download-note";diagnostic.textContent="Diagnostic : "+item.debugInfo;info.append(diagnostic);}
+    row.append(info);
     if(item.kind==="video"||item.kind==="audio"){
       const button=document.createElement("button");button.className="download";button.textContent="Télécharger";
       button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,saveAs:true}).catch(()=>{status.textContent="Téléchargement impossible : le site peut exiger une session ou protéger ce média.";});});row.append(button);
