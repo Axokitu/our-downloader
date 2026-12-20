@@ -109,7 +109,7 @@ async function fetchWithRetry(url:string,request:RequestInit,job:Job,control:Job
   }
   throw new Error("Échec de récupération "+label+".");
 }
-async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,pageUrl?:string,signal?:AbortSignal):Promise<Uint8Array>{
+async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,pageUrl:string|undefined,signal:AbortSignal|undefined,job:Job,control:JobControl):Promise<Uint8Array>{
   const headers:Record<string,string>={};
   let expectedLength:number|undefined;
   if(range){
@@ -139,14 +139,14 @@ async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:
   let done=0;
   if(playlist.initMap){
     await waitForJob(job,control);
-    const init=await fetchBytes(playlist.initMap.url,playlist.initMap.range,maxFileBytes,pageUrl,control.abortController.signal);
+    const init=await fetchBytes(playlist.initMap.url,playlist.initMap.range,maxFileBytes,pageUrl,control.abortController.signal,job,control);
     totalBytes+=init.byteLength;
     if(totalBytes>maxFileBytes)throw new Error("La taille dépasse la limite configurée.");
     parts.push(init);
   }
   for(const segment of playlist.segments){
     await waitForJob(job,control);
-    const data=await fetchBytes(segment.url,segment.range,maxFileBytes-totalBytes,pageUrl,control.abortController.signal);
+    const data=await fetchBytes(segment.url,segment.range,maxFileBytes-totalBytes,pageUrl,control.abortController.signal,job,control);
     totalBytes+=data.byteLength;
     if(totalBytes>maxFileBytes)throw new Error("La taille dépasse la limite configurée.");
     parts.push(data);
@@ -173,7 +173,7 @@ async function downloadSubtitle(url:string,maxFileBytes:number,pageUrl:string|un
     let bytes=0;
     for(const segment of playlist.segments){
       await waitForJob(job,control);
-      const data=await fetchBytes(segment.url,segment.range,maxFileBytes-bytes,pageUrl,control.abortController.signal);
+      const data=await fetchBytes(segment.url,segment.range,maxFileBytes-bytes,pageUrl,control.abortController.signal,job,control);
       bytes+=data.byteLength;
       if(bytes>maxFileBytes)throw new Error("Sous-titres supérieurs à la limite configurée.");
       let part=new TextDecoder().decode(data).replace(/^\uFEFF/,"").trim();
