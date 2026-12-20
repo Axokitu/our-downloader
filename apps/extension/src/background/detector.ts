@@ -39,10 +39,24 @@ function classify(url:string,mime:string):MediaKind {
 }
 function idFor(url:string):string{return url.slice(0,240)+":"+url.length;}
 
+function youtubeStreamKey(candidate:MediaCandidate):string|undefined{
+  if(!isYouTubePlaybackUrl(candidate.url))return undefined;
+  try{
+    const itag=new URL(candidate.url).searchParams.get("itag");
+    // Without an itag, keep the exact request: collapsing unrelated streams would hide media.
+    return itag?"youtube:"+candidate.tabId+":"+itag:undefined;
+  }catch{return undefined;}
+}
+
 async function storeNow(candidate:MediaCandidate):Promise<void>{
   const data=await chrome.storage.session.get(KEY);
   const all=(data[KEY] as MediaCandidate[]|undefined)??[];
-  const unique=all.filter(x=>!(x.tabId===candidate.tabId&&x.url===candidate.url));
+  const streamKey=youtubeStreamKey(candidate);
+  const unique=all.filter(x=>{
+    if(x.tabId!==candidate.tabId)return true;
+    if(x.url===candidate.url)return false;
+    return !streamKey||youtubeStreamKey(x)!==streamKey;
+  });
   const other=unique.filter(x=>x.tabId!==candidate.tabId);
   const current=unique.filter(x=>x.tabId===candidate.tabId).slice(-(LIMIT-1));
   await chrome.storage.session.set({[KEY]:other.concat(current,candidate)});
@@ -66,8 +80,8 @@ function onBeforeRequest(details:chrome.webRequest.WebRequestBodyDetails):void{
   if(details.tabId<0||!isYouTubePlaybackUrl(details.url))return;
   let title="YouTube · flux adaptatif";
   try{
-    const declaredMime=new URL(details.url).searchParams.get("mime")??"";
-    title="YouTube · "+(declaredMime.startsWith("audio/")?"flux audio adaptatif":declaredMime.startsWith("video/")?"flux vidéo adaptatif":"flux audio/vidéo adaptatif");
+    const declaredMime=(new URL(details.url).searchParams.get("mime")??"").toLowerCase();
+    title="YouTube · "+(declaredMime.startsWith("audio/")?"flux audio adaptatif":declaredMime.startsWith("video/")?"flux vidéo adaptatif":"flux adaptatif (type à confirmer)");
   }catch{/* Keep the generic title. */}
   void store({id:idFor(details.url),tabId:details.tabId,url:details.url,kind:"dash",mimeType:"",
     title,source:"network",seenAt:Date.now()});
@@ -88,7 +102,7 @@ function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):
       const parsed=new URL(details.url);
       if (/(^|\.)googlevideo\.com$/i.test(parsed.hostname)) {
         const declaredMime=(parsed.searchParams.get("mime")??mime).toLowerCase();
-        title="YouTube · "+(declaredMime.startsWith("audio/")?"flux audio adaptatif":"flux vidéo adaptatif");
+        title="YouTube · "+(declaredMime.startsWith("audio/")?"flux audio adaptatif":declaredMime.startsWith("video/")?"flux vidéo adaptatif":"flux adaptatif (type à confirmer)");
       }
     } catch { /* Keep the fallback title. */ }
   }
