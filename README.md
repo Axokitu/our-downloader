@@ -2,11 +2,15 @@
 
 Extension open source pour Chrome, Edge et Brave (Chromium, Manifest V3), destinée à repérer les médias directement accessibles sur une page et à faciliter leur téléchargement.
 
-## État actuel
+## Fonctionnalités actuelles
 
-Socle initial en développement : détection des réponses réseau vidéo/audio après autorisation explicite du domaine, analyse ponctuelle du DOM et des ressources de la page, téléchargement des fichiers directs et interface popup/gestionnaire.
+- Détection des réponses réseau vidéo et audio après autorisation des hôtes par le navigateur.
+- Analyse ponctuelle des éléments média, liens et ressources de la page.
+- Reconnaissance des fichiers directs, des playlists HLS (`.m3u8`) et des manifestes MPEG-DASH (`.mpd`).
+- Liste des médias dans le popup et le gestionnaire, avec téléchargement des fichiers audio/vidéo directs.
+- Écriture sérialisée du stockage pour éviter les pertes lorsque plusieurs réponses réseau arrivent simultanément.
 
-Les playlists HLS sont reconnues mais pas encore assemblées ni téléchargées. Aucun DRM, chiffrement, mécanisme d'authentification ou contrôle d'accès n'est contourné. L'utilisateur doit disposer des droits nécessaires pour télécharger le contenu.
+Les playlists HLS et les manifestes DASH sont identifiés, mais leur traitement adaptatif n'est pas encore implémenté. Aucun DRM, chiffrement, mécanisme d'authentification ou contrôle d'accès n'est contourné. L'utilisateur doit disposer des droits nécessaires pour télécharger le contenu.
 
 ## Développement
 
@@ -26,7 +30,7 @@ Le dossier généré est `dist/`. Pour charger l'extension, ouvre `chrome://exte
 - `downloads` : utiliser le gestionnaire de téléchargement du navigateur.
 - `storage` : conserver les médias détectés pendant la session.
 - `tabs` et `scripting` : analyser l'onglet actif à la demande.
-- Permissions d'hôtes optionnelles : l'accès au domaine est demandé au moment où l'utilisateur lance une analyse.
+- `host_permissions` HTTP(S) : nécessaires à l'observation réseau sur les sites web.
 
 ## Limites
 
