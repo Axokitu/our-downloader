@@ -63,12 +63,12 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
     audioSelect=addSelect(controls,"Piste audio",audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")})));
     const preferred=audioChoices.findIndex(t=>t.isDefault);audioSelect.value=String(preferred>=0?preferred:0);
   }
-  const subtitleChoices=subtitleGroup?subtitleTracks.filter(t=>Boolean(t.url)&&t.groupId===subtitleGroup):[];
+  const groupedSubtitles=subtitleGroup?subtitleTracks.filter(t=>Boolean(t.url)&&t.groupId===subtitleGroup):[];\n  const subtitleChoices=groupedSubtitles.length?groupedSubtitles:subtitleTracks.filter(t=>Boolean(t.url));
   let subtitleSelect:HTMLSelectElement|undefined;
   if(subtitleChoices.length){
     subtitleSelect=addSelect(controls,"Sous-titres",[{value:"",label:"Sans sous-titres"},...subtitleChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.forced?"Forcés":undefined].filter(Boolean).join(" · ")}))]);
   }
-  const note=document.createElement("p");note.className="download-note";note.textContent=audioChoices.length?"La piste audio choisie sera téléchargée séparément.":subtitleChoices.length?"Les sous-titres sélectionnés seront exportés en fichier WebVTT (.vtt).":"";if(audioChoices.length||subtitleChoices.length)controls.append(note);
+  const note=document.createElement("p");note.className="download-note";note.textContent=audioChoices.length||subtitleChoices.length?"Les pistes choisies seront assemblées dans un seul fichier vidéo MKV (sans réencodage).":"";if(audioChoices.length||subtitleChoices.length)controls.append(note);
   const download=document.createElement("button");download.className="download hls-download";download.textContent="Télécharger";
   const progress=document.createElement("div");progress.className="download-progress";progress.hidden=true;
   const bar=document.createElement("div");bar.className="progress-track";const fill=document.createElement("div");fill.className="progress-fill";bar.append(fill);
@@ -80,7 +80,7 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
     const track=selected!==""?audioChoices[Number(selected)]:undefined;
     const subtitleIndex=subtitleSelect?.value??"";
     const subtitle=subtitleIndex!==""?subtitleChoices[Number(subtitleIndex)]:undefined;
-    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,videoUrl,audioUrl:track?.url,subtitleUrl:subtitle?.url,title,fileSuffix}}) as {ok:boolean;error?:string};
+    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,videoUrl,audioUrl:track?.url,subtitleUrl:subtitle?.url,title,fileSuffix,audioName:track?.name,audioLanguage:track?.language,subtitleName:subtitle?.name,subtitleLanguage:subtitle?.language}}) as {ok:boolean;error?:string};
     if(!result.ok){label.textContent=result.error??"Impossible de démarrer.";download.disabled=false;}
   });
   controls.append(download,progress);details.append(controls);
