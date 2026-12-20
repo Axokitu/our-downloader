@@ -13,7 +13,7 @@ export interface HlsAnalysis {
 function attributes(line:string):Record<string,string>{
   const result:Record<string,string>={};
   const source=line.slice(line.indexOf(":")+1);
-  const regex=/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g;
+  const regex=/([A-Z0-9_-]+)\\s*=\\s*("[^"]*"|[^,]*)/g;
   let match:RegExpExecArray|null;
   while((match=regex.exec(source)))result[match[1]]=match[2].replace(/^"|"$/g,"");
   return result;
