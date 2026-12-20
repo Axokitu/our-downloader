@@ -19,17 +19,17 @@ function isTechnicalAsset(url:string):boolean {
   if (/^(open|close|success|failure|error|warning|no[_-]?input|notification|click|hover|confirm)([-_.]|$)/i.test(name)) return true;
   return false;
 }
+function isYouTubePlaybackUrl(url:string):boolean {
+  try {
+    const parsed=new URL(url);
+    return /(^|\.)googlevideo\.com$/i.test(parsed.hostname) && parsed.pathname.toLowerCase()==="/videoplayback";
+  } catch { return false; }
+}
 function classify(url:string,mime:string):MediaKind {
   const type=mime.toLowerCase().split(";")[0].trim();
   const path=pathnameOf(url);
-  // YouTube adaptive streams use extensionless /videoplayback URLs on googlevideo hosts.
-  try {
-    const parsed=new URL(url);
-    if (/(^|\.)googlevideo\.com$/i.test(parsed.hostname) && /\/videoplayback$/i.test(parsed.pathname)) {
-      const declaredMime=(parsed.searchParams.get("mime")??type).toLowerCase();
-      if (declaredMime.startsWith("video/") || declaredMime.startsWith("audio/")) return "dash";
-    }
-  } catch { /* Continue with ordinary URL/MIME classification. */ }
+  // YouTube adaptive streams can omit useful MIME headers; host and path are sufficient to identify them.
+  if(isYouTubePlaybackUrl(url))return "dash";
   if(type.includes("mpegurl")||type.includes("vnd.apple.mpegurl")||path.endsWith(".m3u8"))return "hls";
   if(type.includes("dash+xml")||path.endsWith(".mpd"))return "dash";
   if(type.includes("text/vtt")||type.includes("subrip")||type.includes("ttml")||/\.(vtt|srt|ass|ssa|ttml|dfxp)$/.test(path))return "subtitle";
@@ -55,8 +55,22 @@ function store(candidate:MediaCandidate):Promise<void>{
   return operation;
 }
 export function startMediaDetector():void{
-  if(chrome.webRequest.onHeadersReceived.hasListener(onHeadersReceived))return;
-  chrome.webRequest.onHeadersReceived.addListener(onHeadersReceived,{urls:["http://*/*","https://*/*"]},["responseHeaders"]);
+  if(!chrome.webRequest.onHeadersReceived.hasListener(onHeadersReceived)){
+    chrome.webRequest.onHeadersReceived.addListener(onHeadersReceived,{urls:["http://*/*","https://*/*"]},["responseHeaders"]);
+  }
+  if(!chrome.webRequest.onBeforeRequest.hasListener(onBeforeRequest)){
+    chrome.webRequest.onBeforeRequest.addListener(onBeforeRequest,{urls:["http://*/*","https://*/*"]});
+  }
+}
+function onBeforeRequest(details:chrome.webRequest.WebRequestBodyDetails):void{
+  if(details.tabId<0||!isYouTubePlaybackUrl(details.url))return;
+  let title="YouTube · flux adaptatif";
+  try{
+    const declaredMime=new URL(details.url).searchParams.get("mime")??"";
+    title="YouTube · "+(declaredMime.startsWith("audio/")?"flux audio adaptatif":declaredMime.startsWith("video/")?"flux vidéo adaptatif":"flux audio/vidéo adaptatif");
+  }catch{/* Keep the generic title. */}
+  void store({id:idFor(details.url),tabId:details.tabId,url:details.url,kind:"dash",mimeType:"",
+    title,source:"network",seenAt:Date.now()});
 }
 function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):void{
   if(details.tabId<0)return;
