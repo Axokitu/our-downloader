@@ -19,7 +19,7 @@ function renderJobs(jobs:DownloadJob[]):void{
   jobs.slice(0,8).forEach(job=>{
     const card=document.createElement("article");card.className="job-item";
     const top=document.createElement("div");top.className="job-top";
-    const name=document.createElement("strong");name.textContent=job.title;
+    const name=document.createElement("strong");name.textContent=job.title;name.title=job.title;
     const percent=document.createElement("span");percent.textContent=job.status==="complete"?"Terminé":job.status==="error"?"Erreur":job.status==="paused"?"En pause":job.status==="cancelled"?"Annulé":job.progress+" %";
     top.append(name,percent);
     const track=document.createElement("div");track.className="progress-track";
@@ -48,7 +48,7 @@ function render(items:MediaCandidate[]):void{
   [...visibleItems].reverse().forEach(item=>{
     const row=document.createElement("article");row.className="media-item";
     const info=document.createElement("div");info.className="media-info";
-    const name=document.createElement("strong");name.textContent=item.title;
+    const name=document.createElement("strong");name.textContent=item.title;name.title=item.title;
     const meta=document.createElement("span");meta.textContent=item.kind.toUpperCase()+" · "+(item.size?Math.round(item.size/1024)+" Ko":"Taille inconnue");
     info.append(name,meta);
     row.append(info);
