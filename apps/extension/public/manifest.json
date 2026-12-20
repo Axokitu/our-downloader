@@ -3,7 +3,7 @@
   "name": "Our Downloader",
   "short_name": "Our Downloader",
   "description": "Détecte les médias accessibles sur les pages web.",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage",
