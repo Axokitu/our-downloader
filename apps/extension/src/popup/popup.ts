@@ -1,6 +1,6 @@
 import "./popup.css";
 import type {MediaCandidate} from "../background/detector";
-interface HlsResult {ok:boolean;type:string;message:string;variants:Array<{url:string;label:string;resolution?:string;bandwidth?:number;codecs?:string}>;audioTracks:Array<{name:string;language?:string;isDefault:boolean}>;segmentCount?:number;durationSeconds?:number}
+interface HlsResult {ok:boolean;type:string;message:string;variants:Array<{url:string;label:string;resolution?:string;bandwidth?:number;videoCodec?:string;audioCodec?:string;frameRate?:number}>;audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string}>;segmentCount?:number;durationSeconds?:number}
 const scanButton=document.querySelector<HTMLButtonElement>("#scan")!;
 const status=document.querySelector<HTMLElement>("#status")!;
 const list=document.querySelector<HTMLElement>("#media-list")!;
@@ -27,22 +27,29 @@ function render(items:MediaCandidate[]):void{
   });
 }
 async function inspectHls(url:string,row:HTMLElement):Promise<void>{
-  const old=row.querySelector(".hls-details");old?.remove();
+  row.querySelector(".hls-details")?.remove();
   const details=document.createElement("div");details.className="hls-details";details.textContent="Lecture de la playlist…";row.append(details);
   try{
     const result=await chrome.runtime.sendMessage({type:"ANALYZE_HLS",url}) as HlsResult;
     details.replaceChildren();
     const message=document.createElement("p");message.textContent=result.message;details.append(message);
-    if(result.variants.length){const heading=document.createElement("strong");heading.textContent="Qualités vidéo";details.append(heading);
-      result.variants.forEach(v=>{const p=document.createElement("p");p.textContent=[v.label,v.bandwidth?Math.round(v.bandwidth/1000)+" kb/s":undefined,v.codecs].filter(Boolean).join(" · ");details.append(p);});}
-    if(result.audioTracks.length){const heading=document.createElement("strong");heading.textContent="Pistes audio";details.append(heading);
-      result.audioTracks.forEach(a=>{const p=document.createElement("p");p.textContent=[a.name,a.language,a.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ");details.append(p);});}
+    if(result.variants.length){
+      const heading=document.createElement("strong");heading.textContent="Qualités vidéo";details.append(heading);
+      result.variants.forEach(v=>{
+        const p=document.createElement("p");
+        const codec=[v.videoCodec?"Vidéo "+v.videoCodec:undefined,v.audioCodec?"Audio "+v.audioCodec:undefined].filter(Boolean).join(" · ");
+        p.textContent=[v.label,v.bandwidth?Math.round(v.bandwidth/1000)+" kb/s":undefined,codec].filter(Boolean).join(" — ");
+        details.append(p);
+      });
+    }
+    if(result.audioTracks.length){
+      const heading=document.createElement("strong");heading.textContent="Pistes audio";details.append(heading);
+      result.audioTracks.forEach(a=>{const p=document.createElement("p");p.textContent=[a.name,a.language,a.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ");details.append(p);});
+    }
     if(result.segmentCount!==undefined){const p=document.createElement("p");p.textContent=`${result.segmentCount} segments · ${Math.round(result.durationSeconds??0)} s`;details.append(p);}
   }catch{details.textContent="Erreur lors de l'analyse de la playlist.";}
 }
-async function refresh():Promise<void>{
-  const response=await chrome.runtime.sendMessage({type:"GET_MEDIA",tabId:activeTabId}) as {items:MediaCandidate[]};render(response.items??[]);
-}
+async function refresh():Promise<void>{const response=await chrome.runtime.sendMessage({type:"GET_MEDIA",tabId:activeTabId}) as {items:MediaCandidate[]};render(response.items??[]);}
 async function scan():Promise<void>{
   const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
   if(!tab?.id||!tab.url){status.textContent="Cette page ne peut pas être analysée.";return;}
@@ -50,14 +57,9 @@ async function scan():Promise<void>{
   let origin:string;try{origin=new URL(tab.url).origin;}catch{status.textContent="Page spéciale du navigateur : accès refusé.";return;}
   if(!origin.startsWith("http")){status.textContent="Seules les pages HTTP(S) sont prises en charge.";return;}
   status.textContent="Analyse en cours…";
-  try{
-    await chrome.scripting.executeScript({target:{tabId:tab.id},files:["assets/page-scanner.js"]});
-    await new Promise(resolve=>setTimeout(resolve,300));await refresh();
-    status.textContent="Analyse terminée. La détection réseau est active sur les pages HTTP(S).";
-  }catch{status.textContent="Impossible d'analyser cette page (onglet protégé ou inaccessible).";}
+  try{await chrome.scripting.executeScript({target:{tabId:tab.id},files:["assets/page-scanner.js"]});await new Promise(resolve=>setTimeout(resolve,300));await refresh();status.textContent="Analyse terminée. La détection réseau est active sur les pages HTTP(S).";}
+  catch{status.textContent="Impossible d'analyser cette page (onglet protégé ou inaccessible).";}
 }
 scanButton.addEventListener("click",()=>{void scan();});
 document.querySelector<HTMLButtonElement>("#open-manager")!.addEventListener("click",()=>{void chrome.tabs.create({url:chrome.runtime.getURL("manager/index.html")});});
-void chrome.tabs.query({active:true,currentWindow:true}).then(([tab])=>{
-  activeTabId=tab?.id;pageLabel.textContent=tab?.title?tab.title.slice(0,60):"Analyse des médias de la page";return refresh();
-});
+void chrome.tabs.query({active:true,currentWindow:true}).then(([tab])=>{activeTabId=tab?.id;pageLabel.textContent=tab?.title?tab.title.slice(0,60):"Analyse des médias de la page";return refresh();});
