@@ -54,17 +54,18 @@ export async function analyzeHls(rawUrl:string):Promise<HlsAnalysis>{
         const label=[resolution,frameRate?frameRate+" fps":undefined].filter(Boolean).join(" · ")||(bandwidth?Math.round(bandwidth/1000)+" kb/s":"Qualité inconnue");
         const variant={url,resolution,bandwidth,codecs:a.CODECS,videoCodec:codecs.video,audioCodec:codecs.audio,frameRate,audioGroup:a.AUDIO,subtitleGroup:a.SUBTITLES,label};
         if(!variants.some(v=>v.url===url))variants.push(variant);
-      }else if(line.startsWith("#EXT-X-MEDIA:")&&line.includes("TYPE=SUBTITLES")){
+      }else if(line.startsWith("#EXT-X-MEDIA:")){
         const a=attributes(line);
-        const track={name:a.NAME||"Sous-titres",language:a.LANGUAGE,url:a.URI?resolveUri(a.URI,response.url||rawUrl):undefined,groupId:a["GROUP-ID"],forced:a.FORCED==="YES"};
-        const key=[track.groupId,track.language,track.name,track.url??"in-band"].join("|");
-        if(!subtitles.has(key))subtitles.set(key,track);
-      }else if(line.startsWith("#EXT-X-MEDIA:")&&line.includes("TYPE=AUDIO")){
-        const a=attributes(line);
-        const url=a.URI?resolveUri(a.URI,response.url||rawUrl):undefined;
-        const track={name:a.NAME||"Audio",language:a.LANGUAGE,url,isDefault:a.DEFAULT==="YES",groupId:a["GROUP-ID"]};
-        const key=[track.groupId,track.language,track.name,track.url??"muxed"].join("|");
-        if(!tracks.has(key))tracks.set(key,track);
+        if(a.TYPE==="SUBTITLES"){
+          const track:HlsSubtitleTrack={name:a.NAME||"Sous-titres",language:a.LANGUAGE,url:a.URI?resolveUri(a.URI,response.url||rawUrl):undefined,groupId:a["GROUP-ID"],forced:a.FORCED==="YES"};
+          const key=[track.groupId,track.language,track.name,track.url??"in-band"].join("|");
+          if(!subtitles.has(key))subtitles.set(key,track);
+        }else if(a.TYPE==="AUDIO"){
+          const url=a.URI?resolveUri(a.URI,response.url||rawUrl):undefined;
+          const track:HlsAudioTrack={name:a.NAME||"Audio",language:a.LANGUAGE,url,isDefault:a.DEFAULT==="YES",groupId:a["GROUP-ID"]};
+          const key=[track.groupId,track.language,track.name,track.url??"muxed"].join("|");
+          if(!tracks.has(key))tracks.set(key,track);
+        }
       }
     }
     const audioTracks=[...tracks.values()];
