@@ -32,7 +32,7 @@ function addSelect(parent:HTMLElement,labelText:string,options:Array<{value:stri
   const select=document.createElement("select");options.forEach(option=>{const el=document.createElement("option");el.value=option.value;el.textContent=option.label;select.append(el);});
   wrap.append(select);parent.append(wrap);return select;
 }
-function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>,variantGroup?:string):void{
+function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>,variantGroup?:string,fileSuffix="flux"):void{
   const controls=document.createElement("div");controls.className="hls-controls";
   const audioChoices=variantGroup?audioTracks.filter(t=>Boolean(t.url)&&t.groupId===variantGroup):[];
   let audioSelect:HTMLSelectElement|undefined;
@@ -50,7 +50,7 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
     download.disabled=true;progress.hidden=false;fill.style.width="1%";label.textContent="Préparation…";
     const selected=audioSelect?.value??"";
     const track=selected!==""?audioChoices[Number(selected)]:undefined;
-    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,videoUrl,audioUrl:track?.url,title}}) as {ok:boolean;error?:string};
+    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,videoUrl,audioUrl:track?.url,title,fileSuffix}}) as {ok:boolean;error?:string};
     if(!result.ok){label.textContent=result.error??"Impossible de démarrer.";download.disabled=false;}
   });
   controls.append(download,progress);details.append(controls);
@@ -72,10 +72,10 @@ async function inspectHls(url:string,title:string,row:HTMLElement):Promise<void>
     if(result.variants.length){
       const videoSelect=addSelect(details,"Résolution vidéo",result.variants.map((v,i)=>({value:String(i),label:[v.label,v.bandwidth?Math.round(v.bandwidth/1000)+" kb/s":undefined,v.videoCodec].filter(Boolean).join(" — ")})));
       const controlsHost=document.createElement("div");details.append(controlsHost);
-      const renderControls=()=>{controlsHost.replaceChildren();const variant=result.variants[Number(videoSelect.value)];addDownloadControls(controlsHost,title+" "+variant.label,variant.url,result.audioTracks,variant.audioGroup);};
+      const renderControls=()=>{controlsHost.replaceChildren();const variant=result.variants[Number(videoSelect.value)];addDownloadControls(controlsHost,title+" "+variant.label,variant.url,result.audioTracks,variant.audioGroup,"video");};
       videoSelect.addEventListener("change",renderControls);renderControls();
     }else if(result.type==="media"){
-      addDownloadControls(details,title,url,[]);
+      addDownloadControls(details,title,url,[],undefined,"flux");
       if(result.segmentCount!==undefined){const p=document.createElement("p");p.textContent=`${result.segmentCount} segments · ${Math.round(result.durationSeconds??0)} s`;details.append(p);}
     }
     if(result.audioTracks.length){
