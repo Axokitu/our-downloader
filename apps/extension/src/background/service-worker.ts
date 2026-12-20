@@ -1,11 +1,14 @@
 import {addPageCandidates,clearCandidates,getCandidates,startMediaDetector} from "./detector";
 import {analyzeHls} from "./hls";
 interface DownloadJob {jobId:string;title:string;progress:number;message:string;status:"running"|"complete"|"error";updatedAt:number}
+interface DownloadSettings {maxFileSizeMB:number}
 const JOBS_KEY="hlsDownloadJobs";
+const SETTINGS_KEY="hlsDownloadSettings";
+const DEFAULT_SETTINGS:DownloadSettings={maxFileSizeMB:512};
 async function saveJob(update:DownloadJob):Promise<void>{
   const stored=await chrome.storage.local.get(JOBS_KEY);
   const jobs=(stored[JOBS_KEY]??[]) as DownloadJob[];
-  await chrome.storage.local.set({[JOBS_KEY]:[update,...jobs.filter(job=>job.jobId!==update.jobId)].slice(0,30)});
+  await chrome.storage.local.set({[JOBS_KEY]:[update,...jobs.filter(job=>job.jobId!==update.jobId)].slice(0,100)});
 }
 startMediaDetector();
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
@@ -27,6 +30,19 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   if(message.type==="GET_HLS_JOBS"){
     void chrome.storage.local.get(JOBS_KEY).then(data=>sendResponse({jobs:data[JOBS_KEY]??[]}));return true;
   }
+  if(message.type==="DELETE_HLS_JOB"&&typeof message.jobId==="string"){
+    void chrome.storage.local.get(JOBS_KEY).then(async data=>{const jobs=(data[JOBS_KEY]??[]) as DownloadJob[];await chrome.storage.local.set({[JOBS_KEY]:jobs.filter(job=>job.jobId!==message.jobId)});sendResponse({ok:true});});return true;
+  }
+  if(message.type==="CLEAR_HLS_HISTORY"){
+    void chrome.storage.local.get(JOBS_KEY).then(async data=>{const jobs=(data[JOBS_KEY]??[]) as DownloadJob[];await chrome.storage.local.set({[JOBS_KEY]:jobs.filter(job=>job.status==="running")});sendResponse({ok:true});});return true;
+  }
+  if(message.type==="GET_HLS_SETTINGS"){
+    void chrome.storage.local.get(SETTINGS_KEY).then(data=>sendResponse({settings:{...DEFAULT_SETTINGS,...data[SETTINGS_KEY]}}));return true;
+  }
+  if(message.type==="SAVE_HLS_SETTINGS"&&message.settings&&typeof message.settings.maxFileSizeMB==="number"){
+    const maxFileSizeMB=Math.max(50,Math.min(4096,Math.round(message.settings.maxFileSizeMB)));
+    void chrome.storage.local.set({[SETTINGS_KEY]:{maxFileSizeMB}}).then(()=>sendResponse({ok:true,settings:{maxFileSizeMB}}));return true;
+  }
   if(message.type==="HLS_DOWNLOAD_PROGRESS"&&typeof message.jobId==="string"){
     const progress=Number(message.progress??0);
     const status:DownloadJob["status"]=progress===100?"complete":progress===0?"error":"running";
@@ -39,7 +55,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
         const job=message.job as {jobId:string;videoUrl:string;audioUrl?:string;title:string;fileSuffix?:"video"|"flux"};
         await saveJob({jobId:job.jobId,title:job.title,progress:0,message:"En attente de préparation…",status:"running",updatedAt:Date.now()});
         if(!await chrome.offscreen.hasDocument()){
-          await chrome.offscreen.createDocument({url:"offscreen/index.html",reasons:["BLOBS"],justification:"Assembler les segments HLS autorisés en un fichier téléchargeable."});
+          await chrome.offscreen.createDocument({url:"offscreen/index.html",reasons:["BLOBS" as unknown as chrome.offscreen.Reason],justification:"Assembler les segments HLS autorisés en un fichier téléchargeable."});
         }
         await chrome.runtime.sendMessage({type:"OFFSCREEN_HLS_START",job});
         sendResponse({ok:true});
