@@ -54,7 +54,7 @@ async function refreshItems():Promise<void>{
 async function loadSettings():Promise<void>{const r=await chrome.runtime.sendMessage({type:"GET_HLS_SETTINGS"}) as {settings:{maxFileSizeMB:number}};settingsInput.value=String(r.settings.maxFileSizeMB);}
 document.querySelector<HTMLFormElement>("#settings-form")!.addEventListener("submit",async event=>{
   event.preventDefault();const value=Number(settingsInput.value);
-  if(!Number.isFinite(value)||value<50||value>4096){settingsStatus.textContent="Entre une valeur comprise entre 50 et 4096 Mo.";return;}
+  if(!Number.isFinite(value)||value<1||value>8192){settingsStatus.textContent="Entre une valeur comprise entre 1 et 8192 Mo.";return;}
   const r=await chrome.runtime.sendMessage({type:"SAVE_HLS_SETTINGS",settings:{maxFileSizeMB:value}}) as {ok:boolean;settings:{maxFileSizeMB:number}};
   settingsInput.value=String(r.settings.maxFileSizeMB);settingsStatus.textContent="Limite enregistrée : "+r.settings.maxFileSizeMB+" Mo par fichier.";
 });
