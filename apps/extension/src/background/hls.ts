@@ -25,7 +25,7 @@ function splitCodecs(raw=""):{video?:string;audio?:string}{
   return {video:codecs.find(x=>video.test(x))??codecs.find(x=>!audio.test(x)),audio:codecs.find(x=>audio.test(x))};
 }
 export async function analyzeHls(rawUrl:string):Promise<HlsAnalysis>{
-  const empty={variants:[],audioTracks:[]};
+  const empty={variants:[],audioTracks:[],subtitleTracks:[]};
   if(!/^https?:\/\//i.test(rawUrl))return {ok:false,type:"error",message:"URL HLS invalide.",...empty};
   try{
     const response=await fetch(rawUrl,{method:"GET",credentials:"omit",redirect:"follow",headers:{Accept:"application/vnd.apple.mpegurl, application/x-mpegURL, text/plain"}});
@@ -37,7 +37,7 @@ export async function analyzeHls(rawUrl:string):Promise<HlsAnalysis>{
     const encrypted=lines.some(line=>(line.startsWith("#EXT-X-KEY:")||line.startsWith("#EXT-X-SESSION-KEY:"))&&!/METHOD=NONE(?:,|$)/.test(line));
     if(encrypted)return {ok:false,type:"encrypted",message:"Playlist chiffrée détectée. Aucune récupération ou tentative de déchiffrement des clés.",...empty};
     const variants:HlsVariant[]=[];
-    const tracks=new Map<string,HlsAudioTrack>();
+    const tracks=new Map<string,HlsAudioTrack>();\n    const subtitles=new Map<string,HlsSubtitleTrack>();
     for(let i=0;i<lines.length;i++){
       const line=lines[i];
       if(line.startsWith("#EXT-X-STREAM-INF:")){
@@ -52,7 +52,7 @@ export async function analyzeHls(rawUrl:string):Promise<HlsAnalysis>{
         const label=[resolution,frameRate?frameRate+" fps":undefined].filter(Boolean).join(" · ")||(bandwidth?Math.round(bandwidth/1000)+" kb/s":"Qualité inconnue");
         const variant={url,resolution,bandwidth,codecs:a.CODECS,videoCodec:codecs.video,audioCodec:codecs.audio,frameRate,audioGroup:a.AUDIO,label};
         if(!variants.some(v=>v.url===url))variants.push(variant);
-      }else if(line.startsWith("#EXT-X-MEDIA:")&&line.includes("TYPE=AUDIO")){
+      }else if(line.startsWith("#EXT-X-MEDIA:")&&line.includes("TYPE=SUBTITLES")){\n        const a=attributes(line);\n        const track={name:a.NAME||"Sous-titres",language:a.LANGUAGE,url:a.URI?resolveUri(a.URI,response.url||rawUrl):undefined,groupId:a["GROUP-ID"],forced:a.FORCED==="YES"};\n        const key=[track.groupId,track.language,track.name,track.url??"in-band"].join("|");\n        if(!subtitles.has(key))subtitles.set(key,track);\n      }else if(line.startsWith("#EXT-X-MEDIA:")&&line.includes("TYPE=AUDIO")){
         const a=attributes(line);
         const url=a.URI?resolveUri(a.URI,response.url||rawUrl):undefined;
         const track={name:a.NAME||"Audio",language:a.LANGUAGE,url,isDefault:a.DEFAULT==="YES",groupId:a["GROUP-ID"]};
