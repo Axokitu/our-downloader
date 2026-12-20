@@ -1,7 +1,46 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Our Downloader</title><script type="module" src="./popup.ts"></script></head>
-<body><main class="popup"><header><div class="brand-mark">OD</div><div><h1>Our Downloader</h1><p id="page-label">Analyse des médias de la page</p></div></header>
-<button id="scan" class="primary">Analyser cette page</button><p id="status" class="status" role="status">Autorise le domaine pour commencer.</p>
-<section><div class="section-heading"><h2>Médias détectés</h2><div class="section-actions"><span id="count">0</span><button id="clear-media" class="clear-button" type="button" disabled>Effacer</button></div></div><div id="media-list"><p class="empty">Aucun média détecté pour le moment.</p></div></section>
-<section class="jobs-section"><div class="section-heading"><h2>Téléchargements HLS</h2></div><div id="download-jobs"><p class="empty">Chargement…</p></div></section>
-<footer><button id="open-manager" class="text-button">Ouvrir le gestionnaire</button></footer></main></body></html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Our Downloader</title>
+  <script type="module" src="./popup.ts"></script>
+</head>
+<body>
+  <main class="popup">
+    <header class="app-header">
+      <div class="brand-mark" aria-hidden="true"><span>OD</span></div>
+      <div class="brand-copy">
+        <p class="eyebrow">GESTIONNAIRE DE MÉDIAS</p>
+        <h1>Our Downloader</h1>
+        <p id="page-label" class="page-label">Analyse des médias de la page</p>
+      </div>
+      <span class="live-indicator" title="Extension active"><i></i> ACTIF</span>
+    </header>
+
+    <button id="scan" class="primary">
+      <span class="button-icon" aria-hidden="true">⌕</span>
+      Analyser cette page
+    </button>
+    <p id="status" class="status" role="status">Autorise le domaine pour commencer.</p>
+
+    <section class="content-section">
+      <div class="section-heading">
+        <div><p class="eyebrow">CONTENU DE LA PAGE</p><h2>Médias détectés</h2></div>
+        <div class="section-actions"><span id="count" class="count-pill">0</span><button id="clear-media" class="clear-button" type="button" disabled>Effacer</button></div>
+      </div>
+      <div id="media-list" class="media-list"><p class="empty">Aucun média détecté pour le moment.</p></div>
+    </section>
+
+    <section class="content-section jobs-section">
+      <div class="section-heading">
+        <div><p class="eyebrow">ACTIVITÉ</p><h2>Téléchargements HLS</h2></div>
+      </div>
+      <div id="download-jobs" class="jobs-list"><p class="empty">Chargement…</p></div>
+    </section>
+
+    <footer><span class="footer-mark">OD</span><span>Votre bibliothèque média, au même endroit.</span><button id="open-manager" class="text-button">Ouvrir le gestionnaire <span aria-hidden="true">↗</span></button></footer>
+  </main>
+</body>
+</html>
