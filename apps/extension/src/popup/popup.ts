@@ -18,7 +18,7 @@ function render(items:MediaCandidate[]):void{
     if(item.kind==="video"||item.kind==="audio"){
       const button=document.createElement("button");button.className="download";button.textContent="Télécharger";
       button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,saveAs:true}).catch(()=>{status.textContent="Téléchargement impossible : le site peut exiger une session ou protéger ce média.";});});row.append(button);
-    }else{const tag=document.createElement("span");tag.className="tag";tag.textContent=item.kind==="hls"?"Flux HLS":"Non pris en charge";row.append(tag);}
+    }else{const tag=document.createElement("span");tag.className="tag";tag.textContent=item.kind==="hls"?"Playlist HLS":item.kind==="dash"?"Manifest DASH":"Non pris en charge";row.append(tag);}
     list.append(row);
   });
 }
