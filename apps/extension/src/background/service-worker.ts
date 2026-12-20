@@ -53,11 +53,14 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
     void (async()=>{
       try{
         const job=message.job as {jobId:string;videoUrl:string;audioUrl?:string;title:string;fileSuffix?:"video"|"flux"};
+        const settingsData=await chrome.storage.local.get(SETTINGS_KEY);
+        const settings={...DEFAULT_SETTINGS,...settingsData[SETTINGS_KEY]};
+        const jobWithSettings={...job,maxFileSizeMB:settings.maxFileSizeMB};
         await saveJob({jobId:job.jobId,title:job.title,progress:0,message:"En attente de préparation…",status:"running",updatedAt:Date.now()});
         if(!await chrome.offscreen.hasDocument()){
           await chrome.offscreen.createDocument({url:"offscreen/index.html",reasons:["BLOBS" as unknown as chrome.offscreen.Reason],justification:"Assembler les segments HLS autorisés en un fichier téléchargeable."});
         }
-        await chrome.runtime.sendMessage({type:"OFFSCREEN_HLS_START",job});
+        await chrome.runtime.sendMessage({type:"OFFSCREEN_HLS_START",job:jobWithSettings});
         sendResponse({ok:true});
       }catch(error){sendResponse({ok:false,error:error instanceof Error?error.message:"Impossible de démarrer le téléchargement."});}
     })();return true;
