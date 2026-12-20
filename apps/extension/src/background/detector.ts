@@ -20,7 +20,7 @@ function isTechnicalAsset(url:string):boolean {
 function isYouTubePlaybackUrl(url:string):boolean {
   try {
     const parsed=new URL(url);
-    return /(^|\\.)googlevideo\\.com$/i.test(parsed.hostname) && parsed.pathname.toLowerCase()==="/videoplayback";
+    return /(^|\.)googlevideo\.com$/i.test(parsed.hostname) && parsed.pathname.toLowerCase()==="/videoplayback";
   } catch { return false; }
 }
 function classify(url:string,mime:string):MediaKind {
@@ -29,9 +29,9 @@ function classify(url:string,mime:string):MediaKind {
   if(isYouTubePlaybackUrl(url))return "dash";
   if(type.includes("mpegurl")||type.includes("vnd.apple.mpegurl")||path.endsWith(".m3u8"))return "hls";
   if(type.includes("dash+xml")||path.endsWith(".mpd"))return "dash";
-  if(type.includes("text/vtt")||type.includes("subrip")||type.includes("ttml")||/\\.(vtt|srt|ass|ssa|ttml|dfxp)$/.test(path))return "subtitle";
-  if(type.startsWith("video/")||/\\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(path))return "video";
-  if(type.startsWith("audio/")||/\\.(mp3|m4a|aac|ogg|opus|wav|flac)$/.test(path))return "audio";
+  if(type.includes("text/vtt")||type.includes("subrip")||type.includes("ttml")||/\.(vtt|srt|ass|ssa|ttml|dfxp)$/.test(path))return "subtitle";
+  if(type.startsWith("video/")||/\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(path))return "video";
+  if(type.startsWith("audio/")||/\.(mp3|m4a|aac|ogg|opus|wav|flac)$/.test(path))return "audio";
   return "unknown";
 }
 function idFor(url:string):string{return url.slice(0,240)+":"+url.length;}
@@ -62,7 +62,7 @@ function youtubeDebugInfo(url:string,responseMime=""):string|undefined{
  * and UMP payloads remain unsupported.
  */
 function youtubeDirectFileKind(url:string,responseMime:string,contentLength:string|undefined,statusCode:number):MediaKind|undefined{
-  if(!isYouTubePlaybackUrl(url)||statusCode!==200||!contentLength||!/^\\d+$/.test(contentLength))return undefined;
+  if(!isYouTubePlaybackUrl(url)||statusCode!==200||!contentLength||!/^\d+$/.test(contentLength))return undefined;
   try{
     const params=new URL(url).searchParams;
     const declaredMime=(params.get("mime")??"").toLowerCase().split(";")[0].trim();
@@ -71,7 +71,7 @@ function youtubeDirectFileKind(url:string,responseMime:string,contentLength:stri
     if(actualMime!==declaredMime)return undefined;
     if(params.has("range")||params.has("sq"))return undefined;
     const declaredLength=params.get("clen");
-    if(!declaredLength||!/^\\d+$/.test(declaredLength)||Number(declaredLength)!==Number(contentLength))return undefined;
+    if(!declaredLength||!/^\d+$/.test(declaredLength)||Number(declaredLength)!==Number(contentLength))return undefined;
     return declaredMime.startsWith("video/")?"video":"audio";
   }catch{return undefined;}
 }
@@ -130,8 +130,8 @@ function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):
   const length=headers.find(x=>x.name.toLowerCase()==="content-length")?.value;
   const directKind=youtubeDirectFileKind(details.url,mime,length,details.statusCode);
   const kind=directKind??classify(details.url,mime);
-  if(kind==="unknown"||isTechnicalAsset(details.url)||/\\.(ts|m4s|cmfv|cmfa)$/.test(pathnameOf(details.url)))return;
-  const size=length&&/^\\d+$/.test(length)?Number(length):undefined;
+  if(kind==="unknown"||isTechnicalAsset(details.url)||/\.(ts|m4s|cmfv|cmfa)$/.test(pathnameOf(details.url)))return;
+  const size=length&&/^\d+$/.test(length)?Number(length):undefined;
   if(kind==="audio"&&size!==undefined&&size<12*1024)return;
   let title=pathnameOf(details.url).split("/").pop()||"Média sans nom";
   if(isYouTubePlaybackUrl(details.url)){
@@ -152,7 +152,7 @@ function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):
 }
 export async function addPageCandidates(tabId:number,items:Array<{url:string;kind:MediaKind;mimeType?:string;title?:string}>):Promise<void>{
   for(const item of items.slice(0,LIMIT)){
-    if(!/^https?:\\/\\//i.test(item.url)||isTechnicalAsset(item.url))continue;
+    if(!/^https?:\/\//i.test(item.url)||isTechnicalAsset(item.url))continue;
     await store({id:idFor(item.url),tabId,url:item.url,kind:item.kind,mimeType:item.mimeType??"",
       title:item.title??pathnameOf(item.url).split("/").pop()??"Média",source:"page",seenAt:Date.now()});
   }
