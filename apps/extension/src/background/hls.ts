@@ -85,8 +85,12 @@ export interface HlsMediaPlaylist {
   encrypted:boolean;
   ended:boolean;
 }
-export async function loadHlsMediaPlaylist(rawUrl:string):Promise<HlsMediaPlaylist>{
-  const response=await fetch(rawUrl,{credentials:"omit",redirect:"follow",headers:{Accept:"application/vnd.apple.mpegurl, application/x-mpegURL, text/plain"}});
+export async function loadHlsMediaPlaylist(rawUrl:string,pageUrl?:string):Promise<HlsMediaPlaylist>{
+  const request:RequestInit={credentials:"include",redirect:"follow",headers:{Accept:"application/vnd.apple.mpegurl, application/x-mpegURL, text/plain"}};
+  if(pageUrl&&/^https?:\\/\\//i.test(pageUrl))request.referrer=pageUrl;
+  let response:Response;
+  try{response=await fetch(rawUrl,request);}
+  catch(error){throw new Error("Impossible de lire la playlist HLS sur "+new URL(rawUrl).host+" : le navigateur ou le serveur a bloqué la requête (CORS, session ou référent). "+(error instanceof Error?error.message:""));}
   if(!response.ok)throw new Error("Playlist inaccessible (HTTP "+response.status+").");
   const body=await response.text();
   if(body.length>1_000_000||!body.trimStart().startsWith("#EXTM3U"))throw new Error("Playlist HLS invalide ou trop volumineuse.");
