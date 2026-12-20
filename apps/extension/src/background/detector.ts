@@ -25,7 +25,7 @@ function classify(url:string,mime:string):MediaKind {
   // YouTube adaptive streams use extensionless /videoplayback URLs on googlevideo hosts.
   try {
     const parsed=new URL(url);
-    if (/(^|\\.)googlevideo\\.com$/i.test(parsed.hostname) && /\\/videoplayback$/i.test(parsed.pathname)) {
+    if (/(^|\.)googlevideo\.com$/i.test(parsed.hostname) && /\/videoplayback$/i.test(parsed.pathname)) {
       const declaredMime=(parsed.searchParams.get("mime")??type).toLowerCase();
       if (declaredMime.startsWith("video/") || declaredMime.startsWith("audio/")) return "dash";
     }
@@ -72,7 +72,7 @@ function onHeadersReceived(details:chrome.webRequest.WebResponseHeadersDetails):
   if(kind==="dash"){
     try {
       const parsed=new URL(details.url);
-      if (/(^|\\.)googlevideo\\.com$/i.test(parsed.hostname)) {
+      if (/(^|\.)googlevideo\.com$/i.test(parsed.hostname)) {
         const declaredMime=(parsed.searchParams.get("mime")??mime).toLowerCase();
         title="YouTube · "+(declaredMime.startsWith("audio/")?"flux audio adaptatif":"flux vidéo adaptatif");
       }
