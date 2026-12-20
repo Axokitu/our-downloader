@@ -52,7 +52,7 @@ function addSelect(parent:HTMLElement,labelText:string,options:Array<{value:stri
   const select=document.createElement("select");options.forEach(option=>{const el=document.createElement("option");el.value=option.value;el.textContent=option.label;select.append(el);});
   wrap.append(select);parent.append(wrap);return select;
 }
-function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>,variantGroup?:string,fileSuffix="flux"):void{
+function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>,variantGroup?:string,fileSuffix="flux",subtitleTracks:Array<{name:string;language?:string;url?:string;groupId?:string;forced:boolean}>=[],subtitleGroup?:string):void{
   const controls=document.createElement("div");controls.className="hls-controls";
   const audioChoices=variantGroup?audioTracks.filter(t=>Boolean(t.url)&&t.groupId===variantGroup):[];
   let audioSelect:HTMLSelectElement|undefined;
@@ -60,7 +60,12 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
     audioSelect=addSelect(controls,"Piste audio",audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")})));
     const preferred=audioChoices.findIndex(t=>t.isDefault);audioSelect.value=String(preferred>=0?preferred:0);
   }
-  const note=document.createElement("p");note.className="download-note";note.textContent="Cette qualité utilise une piste audio séparée : elle sera téléchargée automatiquement dans un second fichier.";if(audioChoices.length)controls.append(note);
+  const subtitleChoices=subtitleGroup?subtitleTracks.filter(t=>Boolean(t.url)&&t.groupId===subtitleGroup):[];
+  let subtitleSelect:HTMLSelectElement|undefined;
+  if(subtitleChoices.length){
+    subtitleSelect=addSelect(controls,"Sous-titres",[{value:"",label:"Sans sous-titres"},...subtitleChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.forced?"Forcés":undefined].filter(Boolean).join(" · ")}))]);
+  }
+  const note=document.createElement("p");note.className="download-note";note.textContent=audioChoices.length?"La piste audio choisie sera téléchargée séparément.":subtitleChoices.length?"Les sous-titres sélectionnés seront exportés en fichier WebVTT (.vtt).":"";if(audioChoices.length||subtitleChoices.length)controls.append(note);
   const download=document.createElement("button");download.className="download hls-download";download.textContent="Télécharger";
   const progress=document.createElement("div");progress.className="download-progress";progress.hidden=true;
   const bar=document.createElement("div");bar.className="progress-track";const fill=document.createElement("div");fill.className="progress-fill";bar.append(fill);
@@ -70,7 +75,9 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
     download.disabled=true;progress.hidden=false;fill.style.width="1%";label.textContent="Préparation…";
     const selected=audioSelect?.value??"";
     const track=selected!==""?audioChoices[Number(selected)]:undefined;
-    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,videoUrl,audioUrl:track?.url,title,fileSuffix}}) as {ok:boolean;error?:string};
+    const subtitleIndex=subtitleSelect?.value??"";
+    const subtitle=subtitleIndex!==""?subtitleChoices[Number(subtitleIndex)]:undefined;
+    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,videoUrl,audioUrl:track?.url,subtitleUrl:subtitle?.url,title,fileSuffix}}) as {ok:boolean;error?:string};
     if(!result.ok){label.textContent=result.error??"Impossible de démarrer.";download.disabled=false;}
   });
   controls.append(download,progress);details.append(controls);
@@ -92,7 +99,7 @@ async function inspectHls(url:string,title:string,row:HTMLElement):Promise<void>
     if(result.variants.length){
       const videoSelect=addSelect(details,"Résolution vidéo",result.variants.map((v,i)=>({value:String(i),label:[v.label,v.bandwidth?Math.round(v.bandwidth/1000)+" kb/s":undefined,v.videoCodec].filter(Boolean).join(" — ")})));
       const controlsHost=document.createElement("div");details.append(controlsHost);
-      const renderControls=()=>{controlsHost.replaceChildren();const variant=result.variants[Number(videoSelect.value)];addDownloadControls(controlsHost,(activePageTitle||title)+" "+variant.label,variant.url,result.audioTracks,variant.audioGroup,"video");};
+      const renderControls=()=>{controlsHost.replaceChildren();const variant=result.variants[Number(videoSelect.value)];addDownloadControls(controlsHost,(activePageTitle||title)+" "+variant.label,variant.url,result.audioTracks,variant.audioGroup,"video",result.subtitleTracks,variant.subtitleGroup);};
       videoSelect.addEventListener("change",renderControls);renderControls();
     }else if(result.type==="media"){
       addDownloadControls(details,activePageTitle||title,url,[],undefined,"flux");
