@@ -51,7 +51,6 @@ function render(items:MediaCandidate[]):void{
     const name=document.createElement("strong");name.textContent=item.title;
     const meta=document.createElement("span");meta.textContent=item.kind.toUpperCase()+" · "+(item.size?Math.round(item.size/1024)+" Ko":"Taille inconnue");
     info.append(name,meta);
-    if(item.debugInfo){const diagnostic=document.createElement("span");diagnostic.className="download-note";diagnostic.textContent="Diagnostic : "+item.debugInfo;info.append(diagnostic);}
     row.append(info);
     if(item.kind==="video"||item.kind==="audio"){
       const button=document.createElement("button");button.className="download";button.textContent="Télécharger";
@@ -63,7 +62,7 @@ function render(items:MediaCandidate[]):void{
       let isYouTube=false;
       try{isYouTube=/\.googlevideo\.com$/i.test(new URL(item.url).hostname);}catch{/* Ignore malformed media URLs. */}
       if(isYouTube){
-        const isUmp=item.title.toLowerCase().includes("transport ump")||item.debugInfo?.toLowerCase().includes("application/vnd.yt-ump");
+        const isUmp=item.title.toLowerCase().includes("transport ump")||item.mimeType.toLowerCase().includes("application/vnd.yt-ump");
         const streamType=item.title.toLowerCase().includes("flux audio")?"audio":item.title.toLowerCase().includes("flux vidéo")?"vidéo":"adaptatif";
         if(isUmp){
           tag.textContent="Non téléchargeable : YouTube utilise le transport UMP. Our Downloader ne prend pas en charge ce format.";
@@ -243,33 +242,6 @@ async function scan():Promise<void>{
   try{await chrome.scripting.executeScript({target:{tabId:tab.id},files:["assets/page-scanner.js"]});await new Promise(resolve=>setTimeout(resolve,300));await refresh();status.textContent="Analyse terminée.";}
   catch{status.textContent="Impossible d'analyser cette page (onglet protégé ou inaccessible).";}
 }
-const directUrlInput=document.querySelector<HTMLInputElement>("#direct-url")!;
-const directDownloadButton=document.querySelector<HTMLButtonElement>("#direct-download")!;
-const directStatus=document.querySelector<HTMLElement>("#direct-status")!;
-directDownloadButton.addEventListener("click",()=>{
-  const raw=directUrlInput.value.trim();
-  let parsed:URL;
-  try{parsed=new URL(raw);}catch{directStatus.textContent="Saisis une URL valide.";return;}
-  if(parsed.protocol!=="https:"&&parsed.protocol!=="http:"){
-    directStatus.textContent="Seuls les liens HTTP(S) sont acceptés.";return;
-  }
-  const host=parsed.hostname.toLowerCase();
-  if(host==="youtu.be"||host.endsWith(".youtube.com")||host==="youtube.com"||
-     host.endsWith(".youtube-nocookie.com")||host==="youtube-nocookie.com"||
-     host==="googlevideo.com"||host.endsWith(".googlevideo.com")){
-    directStatus.textContent="Les pages et flux YouTube ne sont pas pris en charge par le téléchargement direct. Demande à l’auteur un fichier ou un lien de téléchargement officiel.";return;
-  }
-  if(!/\.(mp4|webm|mov|m4v|ogv|mkv|mp3|m4a|aac|ogg|opus|wav|flac|vtt|srt)$/i.test(parsed.pathname)){
-    directStatus.textContent="Le lien doit pointer directement vers un fichier média (extension reconnue).";return;
-  }
-  directDownloadButton.disabled=true;
-  directStatus.textContent="Transmission au gestionnaire de téléchargements…";
-  void chrome.downloads.download({url:parsed.href,saveAs:true}).then(()=>{
-    directStatus.textContent="Téléchargement transmis au navigateur.";
-  }).catch(()=>{
-    directStatus.textContent="Téléchargement refusé : vérifie le lien et les autorisations du serveur.";
-  }).finally(()=>{directDownloadButton.disabled=false;});
-});
 scanButton.addEventListener("click",()=>{void scan();});
 clearButton.addEventListener("click",()=>{void clearCurrentTab();});
 document.querySelector<HTMLButtonElement>("#open-manager")!.addEventListener("click",()=>{void chrome.tabs.create({url:chrome.runtime.getURL("manager/index.html")});});
