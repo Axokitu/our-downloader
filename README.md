@@ -10,6 +10,7 @@ Extension open source pour Chrome, Edge et Brave (Chromium, Manifest V3), destin
 - Assemblage des pistes vidéo, audio et sous-titres sélectionnées dans un seul fichier Matroska (`.mkv`).
 - Remuxage sans réencodage des pistes vidéo et audio : la qualité originale est conservée. Les sous-titres WebVTT/SRT sont intégrés comme piste sélectionnable.
 - Téléchargement et suivi de progression dans le popup et le gestionnaire.
+- Diagnostic complémentaire de l'accès depuis la page : un refus CORS dans ce test n'empêche pas nécessairement le téléchargement depuis le contexte de l'extension.
 
 Le moteur FFmpeg WebAssembly est empaqueté localement dans l'extension : aucun code de traitement n'est chargé depuis un CDN. Son premier démarrage peut prendre quelques secondes. Le moteur est volumineux (environ 24 Mo de WebAssembly).
 
