@@ -9,7 +9,7 @@ const list=document.querySelector<HTMLElement>("#media-list")!;
 const count=document.querySelector<HTMLElement>("#count")!;
 const pageLabel=document.querySelector<HTMLElement>("#page-label")!;
 const jobsList=document.querySelector<HTMLElement>("#download-jobs")!;
-let activeTabId:number|undefined;
+let activeTabId:number|undefined;\nlet detectedSubtitleFiles:MediaCandidate[]=[];
 let activePageTitle="";
 function renderJobs(jobs:DownloadJob[]):void{
   jobsList.replaceChildren();
@@ -63,7 +63,14 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
     audioSelect=addSelect(controls,"Piste audio",audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")})));
     const preferred=audioChoices.findIndex(t=>t.isDefault);audioSelect.value=String(preferred>=0?preferred:0);
   }
-  const groupedSubtitles=subtitleGroup?subtitleTracks.filter(t=>Boolean(t.url)&&t.groupId===subtitleGroup):[];\n  const subtitleChoices=groupedSubtitles.length?groupedSubtitles:subtitleTracks.filter(t=>Boolean(t.url));
+  const groupedSubtitles=subtitleGroup?subtitleTracks.filter(t=>Boolean(t.url)&&t.groupId===subtitleGroup):[];\n  const hlsSubtitleChoices=groupedSubtitles.length?groupedSubtitles:subtitleTracks.filter(t=>Boolean(t.url));
+  const detectedChoices=detectedSubtitleFiles.map(item=>({
+    name:item.title,
+    language:(item.title.match(/[_-]([a-z]{2})(?:\\.[^.]+)?$/i)?.[1]??undefined)?.toLowerCase(),
+    url:item.url,
+    forced:false
+  }));
+  const subtitleChoices=[...hlsSubtitleChoices,...detectedChoices.filter(candidate=>!hlsSubtitleChoices.some(track=>track.url===candidate.url))];
   let subtitleSelect:HTMLSelectElement|undefined;
   if(subtitleChoices.length){
     subtitleSelect=addSelect(controls,"Sous-titres",[{value:"",label:"Sans sous-titres"},...subtitleChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.forced?"Forcés":undefined].filter(Boolean).join(" · ")}))]);
@@ -105,7 +112,7 @@ async function inspectHls(url:string,title:string,row:HTMLElement):Promise<void>
       const renderControls=()=>{controlsHost.replaceChildren();const variant=result.variants[Number(videoSelect.value)];addDownloadControls(controlsHost,(activePageTitle||title)+" "+variant.label,variant.url,result.audioTracks,variant.audioGroup,"video",result.subtitleTracks,variant.subtitleGroup);};
       videoSelect.addEventListener("change",renderControls);renderControls();
     }else if(result.type==="media"){
-      addDownloadControls(details,activePageTitle||title,url,[],undefined,"flux");
+      addDownloadControls(details,activePageTitle||title,url,[],undefined,"flux",[],undefined);
       if(result.segmentCount!==undefined){const p=document.createElement("p");p.textContent=`${result.segmentCount} segments · ${Math.round(result.durationSeconds??0)} s`;details.append(p);}
     }
     if(result.audioTracks.length){
