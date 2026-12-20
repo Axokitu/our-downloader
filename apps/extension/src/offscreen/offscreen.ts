@@ -1,5 +1,5 @@
 import {loadHlsMediaPlaylist} from "../background/hls";
-interface Job {jobId:string;videoUrl:string;audioUrl?:string;title:string}
+interface Job {jobId:string;videoUrl:string;audioUrl?:string;title:string;fileSuffix?:"video"|"flux"}
 const MAX_TOTAL_BYTES=512*1024*1024;
 function safeName(value:string):string{return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\s+/g," ").slice(0,100)||"media";}
 function report(jobId:string,progress:number,message:string):void{void chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_PROGRESS",jobId,progress,message});}
@@ -57,7 +57,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
       const total=video.segments.length+(audio?.segments.length??0);
       if(total>5000)throw new Error("Trop de segments pour un seul téléchargement.");
       report(job.jobId,1,"Préparation des playlists…");
-      await downloadOne(job.videoUrl,safeName(job.title)+"-video"+(video.initMap?".mp4":".ts"),(d)=>{report(job.jobId,Math.round(d/Math.max(total,1)*85),"Téléchargement vidéo…");});
+      await downloadOne(job.videoUrl,safeName(job.title)+"-"+(job.fileSuffix??"flux")+(video.initMap?".mp4":".ts"),(d)=>{report(job.jobId,Math.round(d/Math.max(total,1)*85),"Téléchargement vidéo…");});
       if(audio){
         await downloadOne(job.audioUrl!,safeName(job.title)+"-audio"+(audio.initMap?".mp4":".ts"),(d)=>{report(job.jobId,Math.min(95,Math.round((video.segments.length+d)/Math.max(total,1)*90)),"Téléchargement audio…");});
       }
