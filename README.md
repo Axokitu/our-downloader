@@ -5,6 +5,7 @@ Extension open source pour Chrome, Edge et Brave (Chromium, Manifest V3), destin
 ## Fonctionnalités
 
 - Détection des ressources vidéo, audio et sous-titres présentes dans les réponses réseau ou le HTML de la page.
+- Téléchargement de liens directs vers des fichiers média fournis par leur auteur, avec vérification du protocole et du type de fichier ; les pages et flux YouTube ne sont pas acceptés dans ce champ.
 - Reconnaissance des fichiers directs (y compris les réponses YouTube complètes dont le type et la taille sont vérifiés), des playlists HLS (`.m3u8`) et des manifestes MPEG-DASH (`.mpd`).
 - Analyse des playlists HLS VOD : choix de la qualité vidéo, de la piste audio et des sous-titres.
 - Assemblage des pistes vidéo, audio et sous-titres sélectionnées dans un seul fichier Matroska (`.mkv`).
@@ -51,6 +52,12 @@ Le build copie automatiquement les fichiers FFmpeg WebAssembly depuis les dépen
 - `tabs` et `scripting` : analyser l'onglet actif à la demande.
 - `offscreen` : effectuer le traitement média dans un document hors écran.
 - `host_permissions` HTTP(S) : nécessaires à l'observation réseau et à la lecture des médias accessibles.
+
+### Version 0.4.0 — liens directs fournis par l’auteur
+
+- Ajout d'un champ permettant de télécharger un lien HTTP(S) direct vers un fichier média fourni par son auteur.
+- Le champ accepte les extensions vidéo, audio et sous-titres prises en charge et refuse les pages YouTube ainsi que les hôtes `googlevideo.com`.
+- Cette fonction ne transforme pas une URL de page YouTube en fichier téléchargeable et ne contourne aucun contrôle d'accès.
 
 ### Version 0.3.6 — diagnostic UMP plus clair
 
