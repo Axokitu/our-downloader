@@ -51,3 +51,11 @@ Le build copie automatiquement les fichiers FFmpeg WebAssembly depuis les dépen
 - `tabs` et `scripting` : analyser l'onglet actif à la demande.
 - `offscreen` : effectuer le traitement média dans un document hors écran.
 - `host_permissions` HTTP(S) : nécessaires à l'observation réseau et à la lecture des médias accessibles.
+
+
+### Version 0.3.3 — détection des flux adaptatifs YouTube
+
+- Le scanner relève les URL de flux audio/vidéo `googlevideo.com` déjà chargées par la page YouTube, en s'appuyant sur les ressources réellement demandées par le lecteur.
+- Ces flux sont identifiés comme adaptatifs et affichés séparément : ils ne sont pas présentés comme des fichiers autonomes téléchargeables, car YouTube peut les fournir en fragments et avec des paramètres temporaires.
+- Aucun déchiffrement de signature, contournement de DRM ou reconstruction d'URL protégée n'est effectué. L'assemblage de ces flux reste à implémenter dans une étape ultérieure.
+- Correction du passage du contexte de téléchargement aux tentatives de récupération de segments.
