@@ -1,6 +1,6 @@
 import {addPageCandidates,clearCandidates,getCandidates,startMediaDetector} from "./detector";
 import {analyzeHls} from "./hls";
-interface DownloadJob {jobId:string;title:string;progress:number;message:string;status:"running"|"complete"|"error";updatedAt:number}
+interface DownloadJob {jobId:string;title:string;progress:number;message:string;status:"running"|"paused"|"cancelled"|"complete"|"error";updatedAt:number}
 interface DownloadSettings {maxFileSizeMB:number}
 const JOBS_KEY="hlsDownloadJobs";
 const SETTINGS_KEY="hlsDownloadSettings";
@@ -43,9 +43,19 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
     const maxFileSizeMB=Math.max(50,Math.min(4096,Math.round(message.settings.maxFileSizeMB)));
     void chrome.storage.local.set({[SETTINGS_KEY]:{maxFileSizeMB}}).then(()=>sendResponse({ok:true,settings:{maxFileSizeMB}}));return true;
   }
+  if(message.type==="HLS_DOWNLOAD_CONTROL"&&typeof message.jobId==="string"&&["pause","resume","cancel"].includes(message.action)){
+    void (async()=>{
+      try{
+        if(!await chrome.offscreen.hasDocument())throw new Error("Aucun téléchargement actif dans le moteur.");
+        await chrome.runtime.sendMessage({type:"OFFSCREEN_HLS_CONTROL",jobId:message.jobId,action:message.action});
+        sendResponse({ok:true});
+      }catch(error){sendResponse({ok:false,error:error instanceof Error?error.message:"Commande impossible."});}
+    })();return true;
+  }
   if(message.type==="HLS_DOWNLOAD_PROGRESS"&&typeof message.jobId==="string"){
     const progress=Number(message.progress??0);
-    const status:DownloadJob["status"]=progress===100?"complete":progress===0?"error":"running";
+    const requestedStatus=message.status as DownloadJob["status"]|undefined;
+    const status:DownloadJob["status"]=requestedStatus&&["running","paused","cancelled","complete","error"].includes(requestedStatus)?requestedStatus:progress===100?"complete":progress===0?"error":"running";
     void (async()=>{const stored=await chrome.storage.local.get(JOBS_KEY);const previous=((stored[JOBS_KEY]??[]) as DownloadJob[]).find(job=>job.jobId===message.jobId);await saveJob({jobId:message.jobId,title:String(message.title??previous?.title??"Téléchargement HLS"),progress,message:String(message.message??"Téléchargement…"),status,updatedAt:Date.now()});sendResponse({ok:true});})();
     return true;
   }
