@@ -1,12 +1,13 @@
 export interface HlsVariant {
   url:string; resolution?:string; bandwidth?:number; codecs?:string;
   videoCodec?:string; audioCodec?:string; frameRate?:number;
-  audioGroup?:string; label:string;
+  audioGroup?:string; subtitleGroup?:string; label:string;
 }
 export interface HlsAudioTrack { name:string; language?:string; url?:string; isDefault:boolean; groupId?:string; }
+export interface HlsSubtitleTrack { name:string; language?:string; url?:string; groupId?:string; forced:boolean; }
 export interface HlsAnalysis {
   ok:boolean; type:"master"|"media"|"encrypted"|"error"; message:string;
-  variants:HlsVariant[]; audioTracks:HlsAudioTrack[];
+  variants:HlsVariant[]; audioTracks:HlsAudioTrack[]; subtitleTracks:HlsSubtitleTrack[];
   segmentCount?:number; durationSeconds?:number;
 }
 function attributes(line:string):Record<string,string>{
@@ -33,11 +34,13 @@ export async function analyzeHls(rawUrl:string):Promise<HlsAnalysis>{
     const text=await response.text();
     if(text.length>1_000_000)return {ok:false,type:"error",message:"Playlist trop volumineuse pour être analysée.",...empty};
     if(!text.trimStart().startsWith("#EXTM3U"))return {ok:false,type:"error",message:"La réponse n'est pas une playlist HLS valide.",...empty};
-    const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    const lines=text.split(/\r?
+/).map(x=>x.trim()).filter(Boolean);
     const encrypted=lines.some(line=>(line.startsWith("#EXT-X-KEY:")||line.startsWith("#EXT-X-SESSION-KEY:"))&&!/METHOD=NONE(?:,|$)/.test(line));
     if(encrypted)return {ok:false,type:"encrypted",message:"Playlist chiffrée détectée. Aucune récupération ou tentative de déchiffrement des clés.",...empty};
     const variants:HlsVariant[]=[];
-    const tracks=new Map<string,HlsAudioTrack>();\n    const subtitles=new Map<string,HlsSubtitleTrack>();
+    const tracks=new Map<string,HlsAudioTrack>();
+    const subtitles=new Map<string,HlsSubtitleTrack>();
     for(let i=0;i<lines.length;i++){
       const line=lines[i];
       if(line.startsWith("#EXT-X-STREAM-INF:")){
@@ -50,9 +53,14 @@ export async function analyzeHls(rawUrl:string):Promise<HlsAnalysis>{
         const resolution=a.RESOLUTION;
         const frameRate=Number(a["FRAME-RATE"])||undefined;
         const label=[resolution,frameRate?frameRate+" fps":undefined].filter(Boolean).join(" · ")||(bandwidth?Math.round(bandwidth/1000)+" kb/s":"Qualité inconnue");
-        const variant={url,resolution,bandwidth,codecs:a.CODECS,videoCodec:codecs.video,audioCodec:codecs.audio,frameRate,audioGroup:a.AUDIO,label};
+        const variant={url,resolution,bandwidth,codecs:a.CODECS,videoCodec:codecs.video,audioCodec:codecs.audio,frameRate,audioGroup:a.AUDIO,subtitleGroup:a.SUBTITLES,label};
         if(!variants.some(v=>v.url===url))variants.push(variant);
-      }else if(line.startsWith("#EXT-X-MEDIA:")&&line.includes("TYPE=SUBTITLES")){\n        const a=attributes(line);\n        const track={name:a.NAME||"Sous-titres",language:a.LANGUAGE,url:a.URI?resolveUri(a.URI,response.url||rawUrl):undefined,groupId:a["GROUP-ID"],forced:a.FORCED==="YES"};\n        const key=[track.groupId,track.language,track.name,track.url??"in-band"].join("|");\n        if(!subtitles.has(key))subtitles.set(key,track);\n      }else if(line.startsWith("#EXT-X-MEDIA:")&&line.includes("TYPE=AUDIO")){
+      }else if(line.startsWith("#EXT-X-MEDIA:")&&line.includes("TYPE=SUBTITLES")){
+        const a=attributes(line);
+        const track={name:a.NAME||"Sous-titres",language:a.LANGUAGE,url:a.URI?resolveUri(a.URI,response.url||rawUrl):undefined,groupId:a["GROUP-ID"],forced:a.FORCED==="YES"};
+        const key=[track.groupId,track.language,track.name,track.url??"in-band"].join("|");
+        if(!subtitles.has(key))subtitles.set(key,track);
+      }else if(line.startsWith("#EXT-X-MEDIA:")&&line.includes("TYPE=AUDIO")){
         const a=attributes(line);
         const url=a.URI?resolveUri(a.URI,response.url||rawUrl):undefined;
         const track={name:a.NAME||"Audio",language:a.LANGUAGE,url,isDefault:a.DEFAULT==="YES",groupId:a["GROUP-ID"]};
@@ -61,7 +69,8 @@ export async function analyzeHls(rawUrl:string):Promise<HlsAnalysis>{
       }
     }
     const audioTracks=[...tracks.values()];
-    if(variants.length||audioTracks.length)return {ok:true,type:"master",message:`${variants.length} variante(s) vidéo et ${audioTracks.length} piste(s) audio distincte(s).`,variants,audioTracks};
+    const subtitleTracks=[...subtitles.values()];
+    if(variants.length||audioTracks.length||subtitleTracks.length)return {ok:true,type:"master",message:variants.length+" variante(s) vidéo, "+audioTracks.length+" piste(s) audio et "+subtitleTracks.length+" piste(s) de sous-titres.",variants,audioTracks,subtitleTracks};
     const segmentCount=lines.filter(x=>!x.startsWith("#")).length;
     const durations=lines.filter(x=>x.startsWith("#EXTINF:")).map(x=>Number(x.slice(8).split(",")[0])).filter(Number.isFinite);
     return {ok:true,type:"media",message:"Playlist média HLS analysée. Les segments sont référencés, aucun téléchargement n'est lancé.",...empty,segmentCount,durationSeconds:durations.reduce((a,b)=>a+b,0)};
@@ -81,7 +90,8 @@ export async function loadHlsMediaPlaylist(rawUrl:string):Promise<HlsMediaPlayli
   if(!response.ok)throw new Error("Playlist inaccessible (HTTP "+response.status+").");
   const body=await response.text();
   if(body.length>1_000_000||!body.trimStart().startsWith("#EXTM3U"))throw new Error("Playlist HLS invalide ou trop volumineuse.");
-  const lines=body.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const lines=body.split(/\r?
+/).map(x=>x.trim()).filter(Boolean);
   if(lines.some(x=>(x.startsWith("#EXT-X-KEY:")||x.startsWith("#EXT-X-SESSION-KEY:"))&&!/METHOD=NONE(?:,|$)/.test(x)))throw new Error("Flux chiffré détecté : téléchargement refusé.");
   if(lines.some(x=>x.startsWith("#EXT-X-STREAM-INF:")))throw new Error("Cette URL est une playlist maître. Sélectionne d'abord une qualité.");
   let initMap:HlsMediaPlaylist["initMap"];
