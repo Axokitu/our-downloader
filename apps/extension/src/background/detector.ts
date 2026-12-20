@@ -1,4 +1,4 @@
-export type MediaKind = "video" | "audio" | "hls" | "dash" | "unknown";
+export type MediaKind = "video" | "audio" | "subtitle" | "hls" | "dash" | "unknown";
 export interface MediaCandidate {
   id:string; tabId:number; url:string; kind:MediaKind; mimeType:string;
   size?:number; title:string; source:"network"|"page"; seenAt:number;
@@ -24,6 +24,7 @@ function classify(url:string,mime:string):MediaKind {
   const path=pathnameOf(url);
   if(type.includes("mpegurl")||type.includes("vnd.apple.mpegurl")||path.endsWith(".m3u8"))return "hls";
   if(type.includes("dash+xml")||path.endsWith(".mpd"))return "dash";
+  if(type.includes("text/vtt")||type.includes("subrip")||type.includes("ttml")||/\\.(vtt|srt|ass|ssa|ttml|dfxp)$/.test(path))return "subtitle";
   if(type.startsWith("video/")||/\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(path))return "video";
   if(type.startsWith("audio/")||/\.(mp3|m4a|aac|ogg|opus|wav|flac)$/.test(path))return "audio";
   return "unknown";
