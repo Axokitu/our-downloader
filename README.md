@@ -59,3 +59,9 @@ Le build copie automatiquement les fichiers FFmpeg WebAssembly depuis les dépen
 - Ces flux sont identifiés comme adaptatifs et affichés séparément : ils ne sont pas présentés comme des fichiers autonomes téléchargeables, car YouTube peut les fournir en fragments et avec des paramètres temporaires.
 - Aucun déchiffrement de signature, contournement de DRM ou reconstruction d'URL protégée n'est effectué. L'assemblage de ces flux reste à implémenter dans une étape ultérieure.
 - Correction du passage du contexte de téléchargement aux tentatives de récupération de segments.
+
+
+### Version 0.3.4 — détection réseau YouTube
+
+- Détection des requêtes vers les URL `/videoplayback` des hôtes `googlevideo.com`, à partir du type MIME ou du paramètre MIME de l'URL.
+- Les flux adaptatifs sont signalés comme tels et ne sont pas proposés comme des fichiers MP4 autonomes.
