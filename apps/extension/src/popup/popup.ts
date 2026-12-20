@@ -1,13 +1,32 @@
 import "./popup.css";
 import type {MediaCandidate} from "../background/detector";
 interface HlsResult {ok:boolean;type:string;message:string;variants:Array<{url:string;label:string;resolution?:string;bandwidth?:number;videoCodec?:string;audioCodec?:string;frameRate?:number;audioGroup?:string}>;audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>;segmentCount?:number;durationSeconds?:number}
+interface DownloadJob {jobId:string;title:string;progress:number;message:string;status:"running"|"complete"|"error";updatedAt:number}
 const scanButton=document.querySelector<HTMLButtonElement>("#scan")!;
 const clearButton=document.querySelector<HTMLButtonElement>("#clear-media")!;
 const status=document.querySelector<HTMLElement>("#status")!;
 const list=document.querySelector<HTMLElement>("#media-list")!;
 const count=document.querySelector<HTMLElement>("#count")!;
 const pageLabel=document.querySelector<HTMLElement>("#page-label")!;
+const jobsList=document.querySelector<HTMLElement>("#download-jobs")!;
 let activeTabId:number|undefined;
+function renderJobs(jobs:DownloadJob[]):void{
+  jobsList.replaceChildren();
+  if(!jobs.length){const empty=document.createElement("p");empty.className="empty";empty.textContent="Aucun téléchargement HLS pour le moment.";jobsList.append(empty);return;}
+  jobs.slice(0,8).forEach(job=>{
+    const card=document.createElement("article");card.className="job-item";
+    const top=document.createElement("div");top.className="job-top";
+    const name=document.createElement("strong");name.textContent=job.title;
+    const percent=document.createElement("span");percent.textContent=job.status==="complete"?"Terminé":job.status==="error"?"Erreur":job.progress+" %";
+    top.append(name,percent);
+    const track=document.createElement("div");track.className="progress-track";
+    const fill=document.createElement("div");fill.className="progress-fill";fill.style.width=Math.max(0,Math.min(100,job.progress))+"%";track.append(fill);
+    const message=document.createElement("p");message.className="progress-label";message.textContent=job.message;
+    card.append(top,track,message);jobsList.append(card);
+  });
+}
+async function refreshJobs():Promise<void>{const result=await chrome.runtime.sendMessage({type:"GET_HLS_JOBS"}) as {jobs:DownloadJob[]};renderJobs(result.jobs??[]);}
+chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes.hlsDownloadJobs)renderJobs((changes.hlsDownloadJobs.newValue??[]) as DownloadJob[]);});
 function render(items:MediaCandidate[]):void{
   count.textContent=String(items.length);clearButton.disabled=items.length===0;list.replaceChildren();
   if(!items.length){const p=document.createElement("p");p.className="empty";p.textContent="Aucun média détecté pour le moment.";list.append(p);return;}
@@ -104,3 +123,4 @@ scanButton.addEventListener("click",()=>{void scan();});
 clearButton.addEventListener("click",()=>{void clearCurrentTab();});
 document.querySelector<HTMLButtonElement>("#open-manager")!.addEventListener("click",()=>{void chrome.tabs.create({url:chrome.runtime.getURL("manager/index.html")});});
 void chrome.tabs.query({active:true,currentWindow:true}).then(([tab])=>{activeTabId=tab?.id;pageLabel.textContent=tab?.title?tab.title.slice(0,60):"Analyse des médias de la page";return refresh();});
+void refreshJobs();
