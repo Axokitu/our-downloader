@@ -95,7 +95,7 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
   const startJob=async(button:HTMLButtonElement,mode:"video"|"audio"|"subtitle"|"combined",audio?:{name:string;language?:string;url?:string},subtitle?:{name:string;language?:string;url?:string})=>{
     button.disabled=true;progress.textContent="Préparation…";
     const jobId=crypto.randomUUID();
-    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,mode,videoUrl:mode==="audio"||mode==="subtitle"?undefined:videoUrl,audioUrl:audio?.url,subtitleUrl:subtitle?.url,title:title+(mode==="video"?" - vidéo":mode==="audio"?" - audio":mode==="subtitle"?" - sous-titres":""),fileSuffix,audioName:audio?.name,audioLanguage:audio?.language,subtitleName:subtitle?.name,subtitleLanguage:subtitle?.language,pageUrl:activePageUrl}}) as {ok:boolean;error?:string};
+    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,mode,videoUrl:mode==="audio"||mode==="subtitle"?undefined:videoUrl,audioUrl:audio?.url??(mode==="audio"?videoUrl:undefined),subtitleUrl:subtitle?.url,title:title+(mode==="video"?" - vidéo":mode==="audio"?" - audio":mode==="subtitle"?" - sous-titres":""),fileSuffix,audioName:audio?.name,audioLanguage:audio?.language,subtitleName:subtitle?.name,subtitleLanguage:subtitle?.language,pageUrl:activePageUrl}}) as {ok:boolean;error?:string};
     progress.textContent=result.ok?"Téléchargement lancé. Consulte l'activité ci-dessous.":(result.error??"Impossible de démarrer.");
     if(!result.ok)button.disabled=false;
   };
@@ -105,7 +105,7 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
     controls.append(button);return button;
   };
   makeButton("Télécharger la vidéo seule","video");
-  if(audioChoices.length)makeButton("Télécharger l’audio seul","audio",()=>({audio:audioChoices[Number(audioSelect?.value??0)]}));
+  makeButton("Télécharger l’audio seul","audio",()=>({audio:audioChoices.length?audioChoices[Number(audioSelect?.value??0)]:undefined}));
   if(subtitleChoices.length)makeButton("Télécharger les sous-titres seuls","subtitle",()=>({subtitle:subtitleChoices[Number(subtitleSelect?.value??0)]}));
   if(audioChoices.length||subtitleChoices.length){
     const note=document.createElement("p");note.className="download-note";note.textContent="Tu peux aussi réunir les pistes sélectionnées dans un seul fichier MKV.";controls.append(note);
