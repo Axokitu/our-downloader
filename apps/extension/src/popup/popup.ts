@@ -83,7 +83,7 @@ function addSelect(parent:HTMLElement,labelText:string,options:Array<{value:stri
 }
 function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>,variantGroup?:string,fileSuffix="flux",subtitleTracks:Array<{name:string;language?:string;url?:string;groupId?:string;forced:boolean}>=[],subtitleGroup?:string):void{
   const controls=document.createElement("div");controls.className="hls-controls";
-  const audioChoices=variantGroup?audioTracks.filter(t=>Boolean(t.url)&&t.groupId===variantGroup):[];
+  const audioChoices=variantGroup?audioTracks.filter(t=>Boolean(t.url)&&t.groupId===variantGroup):audioTracks.filter(t=>Boolean(t.url));
   const groupedSubtitles=subtitleGroup?subtitleTracks.filter(t=>Boolean(t.url)&&t.groupId===subtitleGroup):[];
   const hlsSubtitleChoices=groupedSubtitles.length?groupedSubtitles:subtitleTracks.filter(t=>Boolean(t.url));
   const detectedChoices=detectedSubtitleFiles.map(item=>({name:item.title,language:(item.title.match(/[_-]([a-z]{2})(?:\\.[^.]+)?$/i)?.[1]??undefined)?.toLowerCase(),url:item.url,forced:false}));
