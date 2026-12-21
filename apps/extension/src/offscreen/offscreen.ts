@@ -160,7 +160,7 @@ async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:
     await waitForJob(job,control);
     const data=await fetchBytes(segment.url,segment.range,maxFileBytes-totalBytes,pageUrl,control.abortController.signal,job,control);
     totalBytes+=data.byteLength;
-    if(totalBytes>maxFileBytes)throw new Error("La taille dépasse la limite configurée.");
+    if(totalBytes>maxFileBytes)throw new Error(getSizeLimitMessage(job));
     parts.push(data);
     done++;
     onProgress(done,playlist.segments.length,totalBytes);
