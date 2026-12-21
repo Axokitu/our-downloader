@@ -84,48 +84,51 @@ function addSelect(parent:HTMLElement,labelText:string,options:Array<{value:stri
 function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,audioTracks:Array<{name:string;language?:string;isDefault:boolean;groupId?:string;url?:string}>,variantGroup?:string,fileSuffix="flux",subtitleTracks:Array<{name:string;language?:string;url?:string;groupId?:string;forced:boolean}>=[],subtitleGroup?:string):void{
   const controls=document.createElement("div");controls.className="hls-controls";
   const audioChoices=variantGroup?audioTracks.filter(t=>Boolean(t.url)&&t.groupId===variantGroup):[];
-  let audioSelect:HTMLSelectElement|undefined;
-  if(audioChoices.length){
-    audioSelect=addSelect(controls,"Piste audio",audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")})));
-    const preferred=audioChoices.findIndex(t=>t.isDefault);audioSelect.value=String(preferred>=0?preferred:0);
-  }
   const groupedSubtitles=subtitleGroup?subtitleTracks.filter(t=>Boolean(t.url)&&t.groupId===subtitleGroup):[];
   const hlsSubtitleChoices=groupedSubtitles.length?groupedSubtitles:subtitleTracks.filter(t=>Boolean(t.url));
-  const detectedChoices=detectedSubtitleFiles.map(item=>({
-    name:item.title,
-    language:(item.title.match(/[_-]([a-z]{2})(?:\.[^.]+)?$/i)?.[1]??undefined)?.toLowerCase(),
-    url:item.url,
-    forced:false
-  }));
+  const detectedChoices=detectedSubtitleFiles.map(item=>({name:item.title,language:(item.title.match(/[_-]([a-z]{2})(?:\\.[^.]+)?$/i)?.[1]??undefined)?.toLowerCase(),url:item.url,forced:false}));
   const subtitleChoices=[...hlsSubtitleChoices,...detectedChoices.filter(candidate=>!hlsSubtitleChoices.some(track=>track.url===candidate.url))];
-  let subtitleSelect:HTMLSelectElement|undefined;
-  if(subtitleChoices.length){
-    subtitleSelect=addSelect(controls,"Sous-titres",[{value:"",label:"Sans sous-titres"},...subtitleChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.forced?"Forcés":undefined].filter(Boolean).join(" · ")}))]);
-  }
-  const note=document.createElement("p");note.className="download-note";note.textContent=audioChoices.length||subtitleChoices.length?"Les pistes choisies seront assemblées dans un seul fichier vidéo MKV (sans réencodage).":"";if(audioChoices.length||subtitleChoices.length)controls.append(note);
-  const download=document.createElement("button");download.className="download hls-download";download.textContent="Télécharger";
-  const progress=document.createElement("div");progress.className="download-progress";progress.hidden=true;
-  const bar=document.createElement("div");bar.className="progress-track";const fill=document.createElement("div");fill.className="progress-fill";bar.append(fill);
-  const label=document.createElement("p");label.className="progress-label";progress.append(bar,label);
-  const jobId=crypto.randomUUID();
-  download.addEventListener("click",async()=>{
-    download.disabled=true;progress.hidden=false;fill.style.width="1%";label.textContent="Préparation…";
-    const selected=audioSelect?.value??"";
-    const track=selected!==""?audioChoices[Number(selected)]:undefined;
-    const subtitleIndex=subtitleSelect?.value??"";
-    const subtitle=subtitleIndex!==""?subtitleChoices[Number(subtitleIndex)]:undefined;
-    const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,videoUrl,audioUrl:track?.url,subtitleUrl:subtitle?.url,title,fileSuffix,audioName:track?.name,audioLanguage:track?.language,subtitleName:subtitle?.name,subtitleLanguage:subtitle?.language,pageUrl:activePageUrl}}) as {ok:boolean;error?:string};
-    if(!result.ok){label.textContent=result.error??"Impossible de démarrer.";download.disabled=false;}
-  });
-  controls.append(download,progress);details.append(controls);
-  const listener=(message:{type?:string;jobId?:string;progress?:number;message?:string})=>{
-    if(message.type!=="HLS_DOWNLOAD_PROGRESS"||message.jobId!==jobId)return;
-    const value=message.progress??0;fill.style.width=value+"%";label.textContent=message.message??"Téléchargement…";
-    if(value===100||value===0)download.disabled=false;
+  const audioSelect=audioChoices.length?addSelect(controls,"Piste audio",audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")}))):undefined;
+  if(audioSelect){const preferred=audioChoices.findIndex(t=>t.isDefault);audioSelect.value=String(preferred>=0?preferred:0);}
+  const subtitleSelect=subtitleChoices.length?addSelect(controls,"Sous-titres",subtitleChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.forced?"Forcés":undefined].filter(Boolean).join(" · ")}))):undefined;
+  const progress=document.createElement("p");progress.className="progress-label";progress.textContent="Choisis les pistes à télécharger.";
+  const makeButton=(labelText:string,mode:"video"|"audio"|"subtitle"|"combined",audio?:{name:string;language?:string;url?:string},subtitle?:{name:string;language?:string;url?:string})=>{
+    const button=document.createElement("button");button.className="download hls-download";button.textContent=labelText;
+    button.addEventListener("click",async()=>{
+      button.disabled=true;progress.textContent="Préparation de "+labelText.toLowerCase()+"…";
+      const jobId=crypto.randomUUID();
+      const result=await chrome.runtime.sendMessage({type:"HLS_DOWNLOAD_START",job:{jobId,mode,videoUrl:mode==="audio"||mode==="subtitle"?undefined:videoUrl,audioUrl:audio?.url,subtitleUrl:subtitle?.url,title:title+(mode==="video"?" - vidéo":mode==="audio"?" - audio":mode==="subtitle"?" - sous-titres":""),fileSuffix,audioName:audio?.name,audioLanguage:audio?.language,subtitleName:subtitle?.name,subtitleLanguage:subtitle?.language,pageUrl:activePageUrl}}) as {ok:boolean;error?:string};
+      if(!result.ok){progress.textContent=result.error??"Impossible de démarrer.";button.disabled=false;}
+      else progress.textContent="Téléchargement lancé : "+labelText+". Consulte l'activité ci-dessous.";
+    });
+    controls.append(button);
   };
-  chrome.runtime.onMessage.addListener(listener);
+  makeButton("Télécharger la vidéo seule","video");
+  if(audioChoices.length){
+    const audioActions=document.createElement("div");audioActions.className="track-actions";
+    const audioButton=document.createElement("button");audioButton.className="download";audioButton.textContent="Télécharger l’audio seul";
+    audioButton.addEventListener("click",()=>{
+      const track=audioChoices[Number(audioSelect?.value??0)];
+      if(track?.url)makeButton("Confirmer audio : "+track.name,"audio",track);
+      else progress.textContent="Cette piste audio n'a pas d'URL séparée exploitable.";
+    });
+    audioActions.append(audioButton);controls.append(audioActions);
+  }
+  if(subtitleChoices.length){
+    const subtitleButton=document.createElement("button");subtitleButton.className="download";subtitleButton.textContent="Télécharger les sous-titres seuls";
+    subtitleButton.addEventListener("click",()=>{
+      const track=subtitleChoices[Number(subtitleSelect?.value??0)];
+      if(track?.url)makeButton("Confirmer sous-titres : "+track.name,"subtitle",undefined,track);
+      else progress.textContent="Cette piste de sous-titres n'a pas d'URL externe exploitable.";
+    });
+    controls.append(subtitleButton);
+  }
+  if(audioChoices.length||subtitleChoices.length){
+    const note=document.createElement("p");note.className="download-note";note.textContent="Le téléchargement combiné reste disponible pour réunir les pistes dans un MKV.";controls.append(note);
+    makeButton("Télécharger ensemble (MKV)","combined",audioChoices[Number(audioSelect?.value??0)],subtitleChoices[Number(subtitleSelect?.value??0)]);
+  }
+  controls.append(progress);details.append(controls);
 }
-
 interface PageHlsDiagnostic {ok:boolean;stage:"playlist"|"segment"|"permission";status?:number;detail:string}
 async function diagnoseHlsFromPage(playlistUrl:string):Promise<PageHlsDiagnostic>{
   if(activeTabId===undefined)return {ok:false,stage:"permission",detail:"Onglet actif introuvable."};
