@@ -236,7 +236,7 @@ function normalizeLanguage(language:string|undefined):string|undefined{
   const map:Record<string,string>={fr:"fra",en:"eng",de:"deu",es:"spa",it:"ita",pt:"por",ja:"jpn",ko:"kor",zh:"zho",nl:"nld",ru:"rus"};
   return map[value]??value;
 }
-async function muxMedia(job:Job,video:DownloadedPlaylist,audio:DownloadedPlaylist|undefined,subtitle:DownloadedSubtitle|undefined,maxFileBytes:number):Promise<void>{
+async function muxMedia(job:Job,video:DownloadedPlaylist,audio:DownloadedPlaylist|undefined,subtitle:DownloadedSubtitle|undefined,maxFileBytes:number,includeEmbeddedAudio=true):Promise<void>{
   report(job,82,"Assemblage des pistes audio et vidéo…");
   const ffmpeg=await getFfmpeg();
   const prefix="job-"+safeName(job.jobId);
@@ -254,7 +254,7 @@ async function muxMedia(job:Job,video:DownloadedPlaylist,audio:DownloadedPlaylis
     if(subtitle)args.push("-i",subtitlePath);
     args.push("-map","0:v:0");
     if(audio)args.push("-map","1:a:0");
-    else args.push("-map","0:a?");
+    else if(includeEmbeddedAudio)args.push("-map","0:a?");
     if(subtitle)args.push("-map",(audio?"2":"1")+":s:0");
     args.push("-c","copy");
     if(subtitle)args.push("-c:s","srt");
@@ -319,8 +319,9 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
         control.downloadedBytes=subtitle.data.byteLength;
         await saveStandalone(subtitle.data,safeName(job.title)+"."+subtitle.extension,subtitle.extension==="vtt"?"text/vtt":"application/x-subrip");
       }else if(mode==="audio"){
-        if(!job.audioUrl)throw new Error("Aucune URL de piste audio séparée disponible.");
-        const audio=await downloadPlaylist(job.audioUrl,maxFileBytes,(done,total,bytes)=>{control.downloadedBytes=bytes;report(job,Math.round(5+done/Math.max(total,1)*70),"Téléchargement audio…");},job.pageUrl,job,control);
+        const audioUrl=job.audioUrl??job.videoUrl;
+        if(!audioUrl)throw new Error("Aucune URL de piste audio disponible.");
+        const audio=await downloadPlaylist(audioUrl,maxFileBytes,(done,total,bytes)=>{control.downloadedBytes=bytes;report(job,Math.round(5+done/Math.max(total,1)*70),"Téléchargement audio…");},job.pageUrl,job,control);
         control.downloadedBytes=audio.data.byteLength;
         control.phase="mux";
         await muxAudio(job,audio,maxFileBytes);
@@ -350,7 +351,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
         if(downloadedBytes>maxFileBytes)throw new Error(getSizeLimitMessage(job));
         await waitForJob(job,control);
         control.phase="mux";
-        try{await muxMedia(job,video,audio,subtitle,maxFileBytes);}
+        try{await muxMedia(job,video,audio,subtitle,maxFileBytes,mode!=="video");}
         catch(error){
           const detail=error instanceof Error?error.message:String(error);
           if(/failed to fetch|networkerror|load failed/i.test(detail)){
