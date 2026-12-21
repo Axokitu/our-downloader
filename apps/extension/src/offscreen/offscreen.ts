@@ -23,6 +23,7 @@ const activeJobs=new Map<string,JobControl>();
 let ffmpegInstance:FFmpeg|undefined;
 let ffmpegLoading:Promise<FFmpeg>|undefined;
 let lastFfmpegLog="";
+const MAX_FFMPEG_ASSEMBLY_BYTES=1536*1024*1024;
 
 function safeName(value:string):string{
   return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\s+/g," ").replace(/\.(m3u8|mp4|ts)$/i,"").slice(0,100)||"media";
@@ -45,9 +46,20 @@ async function waitForJob(job:Job,control:JobControl):Promise<void>{
   while(control.paused&&!control.cancelled)await new Promise<void>(resolve=>{control.resume=resolve;});
   if(control.cancelled)throw new Error("Téléchargement annulé.");
 }
-function getMaxFileBytes(job:Job):number{
+function getConfiguredMaxFileBytes(job:Job):number{
   const mb=Math.max(1,Math.min(8192,Number(job.maxFileSizeMB)||512));
   return mb*1024*1024;
+}
+function getMaxFileBytes(job:Job):number{
+  return Math.min(getConfiguredMaxFileBytes(job),MAX_FFMPEG_ASSEMBLY_BYTES);
+}
+function getSizeLimitMessage(job:Job):string{
+  if(getConfiguredMaxFileBytes(job)>MAX_FFMPEG_ASSEMBLY_BYTES)return "Limite technique de l'assemblage FFmpeg WebAssembly atteinte (1 536 Mo cumulés pour la vidéo, l'audio et les sous-titres). Réduis la qualité ou choisis une vidéo plus courte : les fichiers plus volumineux ne peuvent pas être assemblés de manière fiable par le moteur actuel.";
+  return "La limite de taille configurée ("+Math.round(getConfiguredMaxFileBytes(job)/1024/1024)+" Mo cumulés) est atteinte.";
+}
+function httpErrorMessage(status:number,resource:string):string{
+  if(status===407)return resource+" : HTTP 407. Le serveur intermédiaire (proxy) demande une authentification. Vérifie la configuration du proxy ou essaie depuis un réseau qui ne nécessite pas cette authentification.";
+  return resource+" (HTTP "+status+").";
 }
 function toArrayBuffer(data:Uint8Array):ArrayBuffer{
   return data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength) as ArrayBuffer;
@@ -122,12 +134,12 @@ async function fetchBytes(url:string,range:string|undefined,maxFileBytes:number,
   const request:RequestInit={credentials:"include",redirect:"follow",headers,signal};
   if(pageUrl){try{const protocol=new URL(pageUrl).protocol;if(protocol==="http:"||protocol==="https:")request.referrer=pageUrl;}catch{/* Ignore an invalid source-page URL. */}}
   const response=await fetchWithRetry(url,request,job,control,"d'un segment");
-  if(!response.ok)throw new Error("Un segment est inaccessible (HTTP "+response.status+").");
+  if(!response.ok)throw new Error(response.status===407?httpErrorMessage(response.status,"Un segment est inaccessible"):"Un segment est inaccessible (HTTP "+response.status+").");
   if(range&&response.status!==206)throw new Error("Le serveur ne respecte pas la plage d'octets demandée.");
   const length=Number(response.headers.get("content-length")||0);
-  if(length>maxFileBytes)throw new Error("Un segment dépasse la limite de taille configurée.");
+  if(length>maxFileBytes)throw new Error(getSizeLimitMessage(job));
   const buffer=await response.arrayBuffer();
-  if(buffer.byteLength>maxFileBytes)throw new Error("Un segment dépasse la limite de taille configurée.");
+  if(buffer.byteLength>maxFileBytes)throw new Error(getSizeLimitMessage(job));
   if(expectedLength!==undefined&&buffer.byteLength!==expectedLength)throw new Error("Réponse partielle inattendue pour un segment.");
   return new Uint8Array(buffer);
 }
@@ -141,7 +153,7 @@ async function downloadPlaylist(url:string,maxFileBytes:number,onProgress:(done:
     await waitForJob(job,control);
     const init=await fetchBytes(playlist.initMap.url,playlist.initMap.range,maxFileBytes,pageUrl,control.abortController.signal,job,control);
     totalBytes+=init.byteLength;
-    if(totalBytes>maxFileBytes)throw new Error("La taille dépasse la limite configurée.");
+    if(totalBytes>maxFileBytes)throw new Error(getSizeLimitMessage(job));
     parts.push(init);
   }
   for(const segment of playlist.segments){
@@ -163,9 +175,9 @@ async function downloadSubtitle(url:string,maxFileBytes:number,pageUrl:string|un
   const request:RequestInit={credentials:"include",redirect:"follow",signal:control.abortController.signal};
   if(pageUrl){try{const protocol=new URL(pageUrl).protocol;if(protocol==="http:"||protocol==="https:")request.referrer=pageUrl;}catch{/* Ignore an invalid source-page URL. */}}
   const response=await fetchWithRetry(url,request,job,control,"des sous-titres");
-  if(!response.ok)throw new Error("Sous-titres inaccessibles (HTTP "+response.status+").");
+  if(!response.ok)throw new Error(response.status===407?httpErrorMessage(response.status,"Sous-titres inaccessibles"):"Sous-titres inaccessibles (HTTP "+response.status+").");
   const body=await response.text();
-  if(new TextEncoder().encode(body).byteLength>maxFileBytes)throw new Error("Sous-titres supérieurs à la limite configurée.");
+  if(new TextEncoder().encode(body).byteLength>maxFileBytes)throw new Error(getSizeLimitMessage(job));
   if(body.trimStart().startsWith("#EXTM3U")){
     const playlist=await loadHlsMediaPlaylist(url,pageUrl);
     if(!playlist.ended)throw new Error("Playlist de sous-titres en direct non prise en charge.");
@@ -175,7 +187,7 @@ async function downloadSubtitle(url:string,maxFileBytes:number,pageUrl:string|un
       await waitForJob(job,control);
       const data=await fetchBytes(segment.url,segment.range,maxFileBytes-bytes,pageUrl,control.abortController.signal,job,control);
       bytes+=data.byteLength;
-      if(bytes>maxFileBytes)throw new Error("Sous-titres supérieurs à la limite configurée.");
+      if(bytes>maxFileBytes)throw new Error(getSizeLimitMessage(job));
       let part=new TextDecoder().decode(data).replace(/^\uFEFF/,"").trim();
       part=part.replace(/^WEBVTT[^\n]*\n+/,"").trim();
       if(part)chunks.push(part);
@@ -225,7 +237,7 @@ async function muxMedia(job:Job,video:DownloadedPlaylist,audio:DownloadedPlaylis
     if(exitCode!==0)throw new Error("FFmpeg n'a pas pu assembler les pistes. "+lastFfmpegLog.slice(-240));
     const output=await ffmpeg.readFile(outputPath);
     if(typeof output==="string")throw new Error("Le fichier assemblé n'est pas binaire.");
-    if(output.byteLength>maxFileBytes)throw new Error("Le fichier final dépasse la limite de taille configurée.");
+    if(output.byteLength>maxFileBytes)throw new Error(getSizeLimitMessage(job));
     report(job,98,"Préparation du fichier final…");
     const blob=new Blob([toArrayBuffer(output)],{type:"video/x-matroska"});
     const objectUrl=URL.createObjectURL(blob);
@@ -281,7 +293,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
         report(job,Math.round(5+done/Math.max(total,1)*40),"Téléchargement vidéo…");
       },job.pageUrl,job,control);
       downloadedBytes+=video.data.byteLength;
-      if(downloadedBytes>maxFileBytes)throw new Error("La taille cumulée dépasse la limite configurée.");
+      if(downloadedBytes>maxFileBytes)throw new Error(getSizeLimitMessage(job));
       let audio:DownloadedPlaylist|undefined;
       if(job.audioUrl){
         audio=await downloadPlaylist(job.audioUrl,maxFileBytes-downloadedBytes,(done,total,bytes)=>{
@@ -298,7 +310,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
         control.downloadedBytes=downloadedBytes;
         report(job,80,"Sous-titres récupérés.");
       }
-      if(downloadedBytes>maxFileBytes)throw new Error("La taille cumulée des pistes dépasse la limite configurée de "+Math.round(maxFileBytes/1024/1024)+" Mo.");
+      if(downloadedBytes>maxFileBytes)throw new Error(getSizeLimitMessage(job));
       await waitForJob(job,control);
       control.phase="mux";
       try{await muxMedia(job,video,audio,subtitle,maxFileBytes);}
