@@ -3,8 +3,9 @@ import {loadHlsMediaPlaylist} from "../background/hls";
 
 interface Job {
   jobId:string;
-  videoUrl:string;
+  videoUrl?:string;
   audioUrl?:string;
+  mode?:"video"|"audio"|"subtitle"|"combined";
   subtitleUrl?:string;
   title:string;
   fileSuffix?:"video"|"flux";
@@ -199,6 +200,36 @@ async function downloadSubtitle(url:string,maxFileBytes:number,pageUrl:string|un
   if(/^\s*1\s*\r?\n\d{2}:\d{2}:\d{2}/.test(body))return {data:new TextEncoder().encode(body),extension:"srt"};
   throw new Error("Format de sous-titres non reconnu (WebVTT ou SRT attendu).");
 }
+
+async function saveStandalone(data:Uint8Array,filename:string,mime:string):Promise<void>{
+  const blob=new Blob([toArrayBuffer(data)],{type:mime});
+  const objectUrl=URL.createObjectURL(blob);
+  try{
+    const anchor=document.createElement("a");anchor.href=objectUrl;anchor.download=filename;anchor.style.display="none";document.body.append(anchor);anchor.click();anchor.remove();
+    setTimeout(()=>URL.revokeObjectURL(objectUrl),30*60*1000);
+  }catch(error){URL.revokeObjectURL(objectUrl);throw error;}
+}
+async function muxAudio(job:Job,audio:DownloadedPlaylist,maxFileBytes:number):Promise<void>{
+  report(job,82,"Préparation du fichier audio…");
+  const ffmpeg=await getFfmpeg();
+  const prefix="job-"+safeName(job.jobId);
+  const inputPath=prefix+"-audio."+audio.extension;
+  const outputPath=prefix+"-audio.m4a";
+  try{
+    await ffmpeg.writeFile(inputPath,audio.data);
+    lastFfmpegLog="";
+    const exitCode=await ffmpeg.exec(["-i",inputPath,"-vn","-c:a","copy","-f","ipod",outputPath]);
+    if(exitCode!==0)throw new Error("FFmpeg n'a pas pu extraire la piste audio. "+lastFfmpegLog.slice(-240));
+    const output=await ffmpeg.readFile(outputPath);
+    if(typeof output==="string")throw new Error("Le fichier audio assemblé n'est pas binaire.");
+    if(output.byteLength>maxFileBytes)throw new Error(getSizeLimitMessage(job));
+    await saveStandalone(output,safeName(job.title)+".m4a","audio/mp4");
+  }finally{
+    try{await ffmpeg.deleteFile(inputPath);}catch{}
+    try{await ffmpeg.deleteFile(outputPath);}catch{}
+  }
+}
+
 function normalizeLanguage(language:string|undefined):string|undefined{
   if(!language)return undefined;
   const value=language.toLowerCase().split("-")[0];
@@ -279,48 +310,55 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   void (async()=>{
     try{
       const maxFileBytes=getMaxFileBytes(job);
+      const mode=job.mode??"combined";
       await waitForJob(job,control);
-      const videoPlaylist=await loadHlsMediaPlaylist(job.videoUrl,job.pageUrl);
-      if(!videoPlaylist.ended)throw new Error("Flux en direct : seuls les flux terminés sont pris en charge.");
-      const audioPlaylist=job.audioUrl?await loadHlsMediaPlaylist(job.audioUrl,job.pageUrl):undefined;
-      if(audioPlaylist&&!audioPlaylist.ended)throw new Error("La piste audio est un flux en direct, téléchargement annulé.");
-      const totalSegments=videoPlaylist.segments.length+(audioPlaylist?.segments.length??0);
-      if(totalSegments>5000)throw new Error("Trop de segments pour un seul téléchargement.");
-      report(job,2,"Préparation des playlists…");
-      let downloadedBytes=0;
-      const video=await downloadPlaylist(job.videoUrl,maxFileBytes,(done,total,bytes)=>{
-        control.downloadedBytes=bytes;
-        report(job,Math.round(5+done/Math.max(total,1)*40),"Téléchargement vidéo…");
-      },job.pageUrl,job,control);
-      downloadedBytes+=video.data.byteLength;
-      if(downloadedBytes>maxFileBytes)throw new Error(getSizeLimitMessage(job));
-      let audio:DownloadedPlaylist|undefined;
-      if(job.audioUrl){
-        audio=await downloadPlaylist(job.audioUrl,maxFileBytes-downloadedBytes,(done,total,bytes)=>{
-          control.downloadedBytes=downloadedBytes+bytes;
-          report(job,Math.round(48+done/Math.max(total,1)*27),"Téléchargement audio…");
-        },job.pageUrl,job,control);
-        downloadedBytes+=audio.data.byteLength;
-      }
-      let subtitle:DownloadedSubtitle|undefined;
-      if(job.subtitleUrl){
-        report(job,78,"Téléchargement des sous-titres…");
-        subtitle=await downloadSubtitle(job.subtitleUrl,maxFileBytes-downloadedBytes,job.pageUrl,job,control);
-        downloadedBytes+=subtitle.data.byteLength;
-        control.downloadedBytes=downloadedBytes;
-        report(job,80,"Sous-titres récupérés.");
-      }
-      if(downloadedBytes>maxFileBytes)throw new Error(getSizeLimitMessage(job));
-      await waitForJob(job,control);
-      control.phase="mux";
-      try{await muxMedia(job,video,audio,subtitle,maxFileBytes);}
-      catch(error){
-        const detail=error instanceof Error?error.message:String(error);
-        if(/failed to fetch|networkerror|load failed/i.test(detail)){
-          const ffmpegDetail=lastFfmpegLog? " Dernier message FFmpeg : "+lastFfmpegLog.slice(-300):" Aucun message FFmpeg n'a été reçu.";
-          throw new Error("Échec du chargement ou de l'exécution du moteur FFmpeg local (étape d'assemblage). Vérifie que dist/vendor/ffmpeg/worker.js, dist/vendor/ffmpeg-core.js et dist/vendor/ffmpeg-core.wasm existent, puis reconstruis et recharge l'extension. Détail technique : "+detail+"."+ffmpegDetail);
+      report(job,2,"Préparation des pistes…");
+      if(mode==="subtitle"){
+        if(!job.subtitleUrl)throw new Error("Aucune URL de sous-titres disponible.");
+        const subtitle=await downloadSubtitle(job.subtitleUrl,maxFileBytes,job.pageUrl,job,control);
+        control.downloadedBytes=subtitle.data.byteLength;
+        await saveStandalone(subtitle.data,safeName(job.title)+"."+subtitle.extension,subtitle.extension==="vtt"?"text/vtt":"application/x-subrip");
+      }else if(mode==="audio"){
+        if(!job.audioUrl)throw new Error("Aucune URL de piste audio séparée disponible.");
+        const audio=await downloadPlaylist(job.audioUrl,maxFileBytes,(done,total,bytes)=>{control.downloadedBytes=bytes;report(job,Math.round(5+done/Math.max(total,1)*70),"Téléchargement audio…");},job.pageUrl,job,control);
+        control.downloadedBytes=audio.data.byteLength;
+        control.phase="mux";
+        await muxAudio(job,audio,maxFileBytes);
+      }else{
+        if(!job.videoUrl)throw new Error("Aucune URL de piste vidéo disponible.");
+        const videoPlaylist=await loadHlsMediaPlaylist(job.videoUrl,job.pageUrl);
+        if(!videoPlaylist.ended)throw new Error("Flux en direct : seuls les flux terminés sont pris en charge.");
+        const audioPlaylist=mode==="combined"&&job.audioUrl?await loadHlsMediaPlaylist(job.audioUrl,job.pageUrl):undefined;
+        if(audioPlaylist&&!audioPlaylist.ended)throw new Error("La piste audio est un flux en direct, téléchargement annulé.");
+        const totalSegments=videoPlaylist.segments.length+(audioPlaylist?.segments.length??0);
+        if(totalSegments>5000)throw new Error("Trop de segments pour un seul téléchargement.");
+        let downloadedBytes=0;
+        const video=await downloadPlaylist(job.videoUrl,maxFileBytes,(done,total,bytes)=>{control.downloadedBytes=bytes;report(job,Math.round(5+done/Math.max(total,1)*(mode==="combined"?40:70)),"Téléchargement vidéo…");},job.pageUrl,job,control);
+        downloadedBytes+=video.data.byteLength;
+        let audio:DownloadedPlaylist|undefined;
+        if(mode==="combined"&&job.audioUrl){
+          audio=await downloadPlaylist(job.audioUrl,maxFileBytes-downloadedBytes,(done,total,bytes)=>{control.downloadedBytes=downloadedBytes+bytes;report(job,Math.round(48+done/Math.max(total,1)*27),"Téléchargement audio…");},job.pageUrl,job,control);
+          downloadedBytes+=audio.data.byteLength;
         }
-        throw error;
+        let subtitle:DownloadedSubtitle|undefined;
+        if(mode==="combined"&&job.subtitleUrl){
+          report(job,78,"Téléchargement des sous-titres…");
+          subtitle=await downloadSubtitle(job.subtitleUrl,maxFileBytes-downloadedBytes,job.pageUrl,job,control);
+          downloadedBytes+=subtitle.data.byteLength;
+          control.downloadedBytes=downloadedBytes;
+        }
+        if(downloadedBytes>maxFileBytes)throw new Error(getSizeLimitMessage(job));
+        await waitForJob(job,control);
+        control.phase="mux";
+        try{await muxMedia(job,video,audio,subtitle,maxFileBytes);}
+        catch(error){
+          const detail=error instanceof Error?error.message:String(error);
+          if(/failed to fetch|networkerror|load failed/i.test(detail)){
+            const ffmpegDetail=lastFfmpegLog? " Dernier message FFmpeg : "+lastFfmpegLog.slice(-300):" Aucun message FFmpeg n'a été reçu.";
+            throw new Error("Échec du chargement ou de l'exécution du moteur FFmpeg local (étape d'assemblage). Vérifie que dist/vendor/ffmpeg/worker.js, dist/vendor/ffmpeg-core.js et dist/vendor/ffmpeg-core.wasm existent, puis reconstruis et recharge l'extension. Détail technique : "+detail+"."+ffmpegDetail);
+          }
+          throw error;
+        }
       }
       if(control.cancelled)throw new Error("Téléchargement annulé.");
       report(job,100,"Fichier MKV assemblé et transmis au navigateur.","complete");
