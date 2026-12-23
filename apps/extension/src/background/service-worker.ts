@@ -59,6 +59,23 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
     void (async()=>{const stored=await chrome.storage.local.get(JOBS_KEY);const previous=((stored[JOBS_KEY]??[]) as DownloadJob[]).find(job=>job.jobId===message.jobId);await saveJob({jobId:message.jobId,title:String(message.title??previous?.title??"Téléchargement HLS"),progress,message:String(message.message??"Téléchargement…"),status,updatedAt:Date.now()});sendResponse({ok:true});})();
     return true;
   }
+  if(message.type==="DIRECT_DOWNLOAD_START"&&message.job&&typeof message.job.jobId==="string"&&typeof message.job.directUrl==="string"&&typeof message.job.title==="string"){
+    void (async()=>{
+      try{
+        const url=new URL(message.job.directUrl);
+        if(url.protocol!=="http:"&&url.protocol!=="https:")throw new Error("Seules les URL HTTP(S) sont acceptées.");
+        const settingsData=await chrome.storage.local.get(SETTINGS_KEY);
+        const settings={...DEFAULT_SETTINGS,...settingsData[SETTINGS_KEY]};
+        const job={...message.job,maxFileSizeMB:settings.maxFileSizeMB};
+        await saveJob({jobId:job.jobId,title:job.title,progress:0,message:"En attente du moteur de téléchargement…",status:"running",updatedAt:Date.now()});
+        if(!await chrome.offscreen.hasDocument()){
+          await chrome.offscreen.createDocument({url:"offscreen/index.html",reasons:["BLOBS" as unknown as chrome.offscreen.Reason],justification:"Récupérer et enregistrer un média accessible avec progression intégrée."});
+        }
+        await chrome.runtime.sendMessage({type:"OFFSCREEN_DIRECT_START",job});
+        sendResponse({ok:true});
+      }catch(error){sendResponse({ok:false,error:error instanceof Error?error.message:"Impossible de démarrer le téléchargement direct."});}
+    })();return true;
+  }
   if(message.type==="HLS_DOWNLOAD_START"&&message.job&&["video","audio","subtitle","combined"].includes(message.job.mode??"combined")&&((message.job.mode==="audio"&&typeof message.job.audioUrl==="string")||(message.job.mode==="subtitle"&&typeof message.job.subtitleUrl==="string")||(message.job.mode!=="audio"&&message.job.mode!=="subtitle"&&typeof message.job.videoUrl==="string"))){
     void (async()=>{
       try{
