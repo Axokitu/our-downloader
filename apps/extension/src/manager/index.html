@@ -21,10 +21,10 @@
     </section>
 
     <section class="panel">
-      <div class="section-head"><div><p class="eyebrow">PRÉFÉRENCES</p><h2>Paramètres</h2><p class="hint">Ajustez la limite de taille pour vos téléchargements HLS.</p></div></div>
+      <div class="section-head"><div><p class="eyebrow">PRÉFÉRENCES</p><h2>Paramètres</h2><p class="hint">Ajustez la limite de taille des téléchargements directs et HLS.</p></div></div>
       <form id="settings-form" class="settings">
         <label for="max-file-size">Taille maximale demandée par téléchargement</label>
-        <div class="setting-row"><div class="input-wrap"><input id="max-file-size" type="number" min="1" max="8192" step="1" value="512" required><span>Mo</span></div><span class="setting-range">Réglable de 1 à 8192 Mo · limite technique actuelle d’assemblage : 1 536 Mo cumulés</span><button class="primary" type="submit">Enregistrer les paramètres</button></div>
+        <div class="setting-row"><div class="input-wrap"><input id="max-file-size" type="number" min="1" max="8192" step="1" value="512" required><span>Mo</span></div><span class="setting-range">Réglable de 1 à 8192 Mo · les téléchargements directs utilisent cette limite ; assemblage HLS limité à 1 536 Mo cumulés</span><button class="primary" type="submit">Enregistrer les paramètres</button></div>
         <p id="settings-status" class="hint" role="status">Valeur par défaut : 512 Mo.</p>
       </form>
     </section>
@@ -34,7 +34,7 @@
       <section id="items" class="items"><p class="empty">Chargement…</p></section>
     </section>
 
-    <footer class="notice"><span class="notice-icon" aria-hidden="true">i</span><p>Les flux protégés par DRM ou chiffrés ne sont pas contournés. Les limites s'appliquent aux téléchargements HLS pris en charge.</p><span class="footer-brand">OUR DOWNLOADER</span></footer>
+    <footer class="notice"><span class="notice-icon" aria-hidden="true">i</span><p>Les flux protégés par DRM ou chiffrés ne sont pas contournés. La limite configurée s'applique aux téléchargements directs et HLS pris en charge.</p><span class="footer-brand">OUR DOWNLOADER</span></footer>
   </main>
 </body>
 </html>
