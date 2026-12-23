@@ -77,6 +77,7 @@ function render(items:MediaCandidate[]):void{
             return;
           }
           status.textContent="Téléchargement lancé dans Our Downloader. Consulte l'activité ci-dessous.";
+          button.disabled=false;
         }).catch(error=>{
           status.textContent="Impossible de démarrer : "+(error instanceof Error?error.message:String(error));
           button.disabled=false;
