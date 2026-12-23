@@ -15,6 +15,9 @@ interface Job {
   subtitleName?:string;
   subtitleLanguage?:string;
   pageUrl?:string;
+  directUrl?:string;
+  directFilename?:string;
+  directMimeType?:string;
 }
 interface DownloadedPlaylist {data:Uint8Array;extension:"mp4"|"ts"}
 interface DownloadedSubtitle {data:Uint8Array;extension:"vtt"|"srt"}
@@ -209,6 +212,66 @@ async function saveStandalone(data:Uint8Array,filename:string,mime:string):Promi
     setTimeout(()=>URL.revokeObjectURL(objectUrl),30*60*1000);
   }catch(error){URL.revokeObjectURL(objectUrl);throw error;}
 }
+async function downloadDirectMedia(job:Job,control:JobControl):Promise<void>{
+  if(!job.directUrl)throw new Error("Aucune URL de média direct disponible.");
+  let parsed:URL;
+  try{parsed=new URL(job.directUrl);}catch{throw new Error("URL du média invalide.");}
+  if(parsed.protocol!=="https:"&&parsed.protocol!=="http:")throw new Error("Seules les URL HTTP(S) sont acceptées.");
+  const maxFileBytes=Math.min(getConfiguredMaxFileBytes(job),1024*1024*1024);
+  const request:RequestInit={method:"GET",credentials:"include",redirect:"follow",cache:"no-store",signal:control.abortController.signal};
+  if(job.pageUrl){try{const referrer=new URL(job.pageUrl);if(referrer.protocol==="http:"||referrer.protocol==="https:")request.referrer=referrer.href;}catch{/* Ignore an invalid referrer. */}}
+  report(job,1,"Connexion au serveur…");
+  const response=await fetchWithRetry(job.directUrl,request,job,control,"du média");
+  if(!response.ok){
+    const status=response.status;
+    if(status===401||status===403)throw new Error("Le serveur refuse l'accès au média (HTTP "+status+"). La session ou les autorisations de la page peuvent être nécessaires.");
+    if(status===404||status===410)throw new Error("Le lien du média n'est plus disponible (HTTP "+status+"). Actualise la page et relance l'analyse.");
+    if(status===429)throw new Error("Le serveur limite temporairement les téléchargements (HTTP 429). Réessaie plus tard.");
+    throw new Error(httpErrorMessage(status,"Le serveur refuse le téléchargement"));
+  }
+  const finalUrl=response.url||job.directUrl;
+  if(new URL(finalUrl).protocol!=="https:"&&new URL(finalUrl).protocol!=="http:")throw new Error("Redirection vers une URL non prise en charge.");
+  const declaredLength=Number(response.headers.get("content-length")||0);
+  if(declaredLength>maxFileBytes)throw new Error("Le fichier dépasse la limite de sécurité de 1 024 Mo du téléchargement direct.");
+  if(!response.body)throw new Error("Le serveur n'a fourni aucun flux de données.");
+  const reader=response.body.getReader();
+  const chunks:Uint8Array[]=[];
+  let received=0;
+  try{
+    while(true){
+      await waitForJob(job,control);
+      const part=await reader.read();
+      if(part.done)break;
+      if(!part.value)continue;
+      received+=part.value.byteLength;
+      if(received>maxFileBytes)throw new Error("Le fichier dépasse la limite de sécurité de 1 024 Mo du téléchargement direct.");
+      chunks.push(part.value);
+      control.downloadedBytes=received;
+      const progress=declaredLength>0?Math.min(90,Math.round(5+received/declaredLength*85)):Math.min(85,Math.round(5+received/maxFileBytes*80));
+      const size=(received/1024/1024).toFixed(1);
+      report(job,progress,declaredLength>0?"Téléchargement direct… "+size+" Mo / "+(declaredLength/1024/1024).toFixed(1)+" Mo":"Téléchargement direct… "+size+" Mo");
+    }
+  }finally{try{reader.releaseLock();}catch{}}
+  if(received===0)throw new Error("Le serveur a répondu, mais le fichier reçu est vide.");
+  if(declaredLength>0&&received!==declaredLength)throw new Error("Téléchargement incomplet : "+received+" octets reçus sur "+declaredLength+".");
+  await waitForJob(job,control);
+  report(job,94,"Préparation du fichier…");
+  const mime=(job.directMimeType||response.headers.get("content-type")||"application/octet-stream").split(";")[0].trim();
+  const safeFilename=(job.directFilename||safeName(job.title)).replace(/[\\/:*?"<>|\\u0000-\\u001f]/g,"_").slice(0,160)||"media";
+  const blobParts=chunks.map(chunk=>toArrayBuffer(chunk));
+  const blob=new Blob(blobParts,{type:mime});
+  const objectUrl=URL.createObjectURL(blob);
+  try{
+    const anchor=document.createElement("a");
+    anchor.href=objectUrl;
+    anchor.download=safeFilename;
+    anchor.style.display="none";
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(()=>URL.revokeObjectURL(objectUrl),30*60*1000);
+  }catch(error){URL.revokeObjectURL(objectUrl);throw error;}
+}
 async function muxAudio(job:Job,audio:DownloadedPlaylist,maxFileBytes:number):Promise<void>{
   report(job,82,"Préparation du fichier audio…");
   const ffmpeg=await getFfmpeg();
@@ -301,6 +364,23 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
       if(job)report(job,control.progress,"Téléchargement annulé.","cancelled");
     }
     return;
+  }
+  if(message?.type==="OFFSCREEN_DIRECT_START"){
+    const job=message.job as Job;
+    const control:JobControl={job,paused:false,cancelled:false,progress:0,phase:"download",downloadedBytes:0,startedAt:Date.now(),abortController:new AbortController()};
+    activeJobs.set(job.jobId,control);
+    sendResponse({ok:true});
+    void (async()=>{
+      try{
+        await downloadDirectMedia(job,control);
+        if(control.cancelled)throw new Error("Téléchargement annulé.");
+        report(job,100,"Téléchargement terminé.","complete");
+      }catch(error){
+        if(control.cancelled)report(job,control.progress,"Téléchargement annulé.","cancelled");
+        else report(job,0,error instanceof Error?error.message:"Échec du téléchargement direct.","error");
+      }finally{activeJobs.delete(job.jobId);}
+    })();
+    return true;
   }
   if(message?.type!=="OFFSCREEN_HLS_START")return;
   const job=message.job as Job;
