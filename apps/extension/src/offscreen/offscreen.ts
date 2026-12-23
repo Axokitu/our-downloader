@@ -217,7 +217,7 @@ async function downloadDirectMedia(job:Job,control:JobControl):Promise<void>{
   let parsed:URL;
   try{parsed=new URL(job.directUrl);}catch{throw new Error("URL du média invalide.");}
   if(parsed.protocol!=="https:"&&parsed.protocol!=="http:")throw new Error("Seules les URL HTTP(S) sont acceptées.");
-  const maxFileBytes=Math.min(getConfiguredMaxFileBytes(job),1024*1024*1024);
+  const maxFileBytes=getConfiguredMaxFileBytes(job);
   const request:RequestInit={method:"GET",credentials:"include",redirect:"follow",cache:"no-store",signal:control.abortController.signal};
   if(job.pageUrl){try{const referrer=new URL(job.pageUrl);if(referrer.protocol==="http:"||referrer.protocol==="https:")request.referrer=referrer.href;}catch{/* Ignore an invalid referrer. */}}
   report(job,1,"Connexion au serveur…");
@@ -234,7 +234,7 @@ async function downloadDirectMedia(job:Job,control:JobControl):Promise<void>{
   const responseMime=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
   if(responseMime==="text/html"||responseMime==="application/json")throw new Error("Le serveur a renvoyé une page web au lieu du fichier média. Le lien peut nécessiter une session ou ne plus être valide.");
   const declaredLength=Number(response.headers.get("content-length")||0);
-  if(declaredLength>maxFileBytes)throw new Error("Le fichier dépasse la limite de sécurité de 1 024 Mo du téléchargement direct.");
+  if(declaredLength>maxFileBytes)throw new Error("Le fichier dépasse la limite configurée de "+Math.round(maxFileBytes/1024/1024)+" Mo pour le téléchargement direct.");
   if(!response.body)throw new Error("Le serveur n'a fourni aucun flux de données.");
   const reader=response.body.getReader();
   const chunks:Uint8Array[]=[];
@@ -247,7 +247,7 @@ async function downloadDirectMedia(job:Job,control:JobControl):Promise<void>{
       if(part.done){streamCompleted=true;break;}
       if(!part.value)continue;
       received+=part.value.byteLength;
-      if(received>maxFileBytes)throw new Error("Le fichier dépasse la limite de sécurité de 1 024 Mo du téléchargement direct.");
+      if(received>maxFileBytes)throw new Error("Le fichier dépasse la limite configurée de "+Math.round(maxFileBytes/1024/1024)+" Mo pour le téléchargement direct.");
       chunks.push(part.value);
       control.downloadedBytes=received;
       const progress=declaredLength>0?Math.min(90,Math.round(5+received/declaredLength*85)):Math.min(85,Math.round(5+received/maxFileBytes*80));
