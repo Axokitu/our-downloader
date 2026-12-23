@@ -239,11 +239,12 @@ async function downloadDirectMedia(job:Job,control:JobControl):Promise<void>{
   const reader=response.body.getReader();
   const chunks:Uint8Array[]=[];
   let received=0;
+  let streamCompleted=false;
   try{
     while(true){
       await waitForJob(job,control);
       const part=await reader.read();
-      if(part.done)break;
+      if(part.done){streamCompleted=true;break;}
       if(!part.value)continue;
       received+=part.value.byteLength;
       if(received>maxFileBytes)throw new Error("Le fichier dépasse la limite de sécurité de 1 024 Mo du téléchargement direct.");
@@ -253,15 +254,17 @@ async function downloadDirectMedia(job:Job,control:JobControl):Promise<void>{
       const size=(received/1024/1024).toFixed(1);
       report(job,progress,declaredLength>0?"Téléchargement direct… "+size+" Mo / "+(declaredLength/1024/1024).toFixed(1)+" Mo":"Téléchargement direct… "+size+" Mo");
     }
-  }finally{try{reader.releaseLock();}catch{}}
+  }finally{
+    if(!streamCompleted)try{await reader.cancel();}catch{}
+    try{reader.releaseLock();}catch{}
+  }
   if(received===0)throw new Error("Le serveur a répondu, mais le fichier reçu est vide.");
   if(declaredLength>0&&received!==declaredLength)throw new Error("Téléchargement incomplet : "+received+" octets reçus sur "+declaredLength+".");
   await waitForJob(job,control);
   report(job,94,"Préparation du fichier…");
   const mime=(job.directMimeType||response.headers.get("content-type")||"application/octet-stream").split(";")[0].trim();
   const safeFilename=(job.directFilename||safeName(job.title)).replace(/[\\/:*?"<>|\u0000-\u001f]/g,"_").slice(0,160)||"media";
-  const blobParts=chunks.map(chunk=>toArrayBuffer(chunk));
-  const blob=new Blob(blobParts,{type:mime});
+  const blob=new Blob(chunks as unknown as BlobPart[],{type:mime});
   const objectUrl=URL.createObjectURL(blob);
   try{
     const anchor=document.createElement("a");
