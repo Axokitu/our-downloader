@@ -40,6 +40,18 @@ function renderJobs(jobs:DownloadJob[]):void{
 }
 async function refreshJobs():Promise<void>{const result=await chrome.runtime.sendMessage({type:"GET_HLS_JOBS"}) as {jobs:DownloadJob[]};renderJobs(result.jobs??[]);}
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes.hlsDownloadJobs)renderJobs((changes.hlsDownloadJobs.newValue??[]) as DownloadJob[]);});
+function extensionForMime(mime:string):string{
+  const type=mime.toLowerCase().split(";")[0].trim();
+  const map:Record<string,string>={"video/mp4":".mp4","video/webm":".webm","video/quicktime":".mov","video/x-matroska":".mkv","video/ogg":".ogv","audio/mpeg":".mp3","audio/mp4":".m4a","audio/aac":".aac","audio/ogg":".ogg","audio/opus":".opus","audio/wav":".wav","audio/flac":".flac","application/vnd.apple.mpegurl":".m3u8","application/x-mpegurl":".m3u8"};
+  return map[type]??"";
+}
+function downloadFilename(item:MediaCandidate):string{
+  const raw=item.title||"media";
+  const safe=raw.replace(/[\\/:*?"<>|\u0000-\u001f]/g,"_").replace(/[. ]+$/,"").slice(0,120)||"media";
+  const extFromPath=(item.url.match(/\\.([a-z0-9]{2,5})(?:[?#]|$)/i)?.[1]??"").toLowerCase();
+  const ext= /^(mp4|webm|mov|m4v|ogv|mkv|mp3|m4a|aac|ogg|opus|wav|flac)$/.test(extFromPath)?"."+extFromPath:extensionForMime(item.mimeType);
+  return /\\.[a-z0-9]{2,5}$/i.test(safe)?safe:safe+ext;
+}
 function render(items:MediaCandidate[]):void{
   detectedSubtitleFiles=items.filter(item=>item.kind==="subtitle");
   const visibleItems=items.filter(item=>item.kind!=="subtitle");
@@ -54,7 +66,7 @@ function render(items:MediaCandidate[]):void{
     row.append(info);
     if(item.kind==="video"||item.kind==="audio"){
       const button=document.createElement("button");button.className="download";button.textContent="Télécharger";
-      button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,saveAs:true}).catch(()=>{status.textContent="Téléchargement impossible : le site peut exiger une session ou protéger ce média.";});});row.append(button);
+      button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,filename:downloadFilename(item),saveAs:true}).then(()=>{status.textContent="Téléchargement transmis au navigateur.";}).catch(error=>{const detail=error instanceof Error?error.message:String(error);status.textContent="Échec du téléchargement : "+detail;});});row.append(button);
     }else if(item.kind==="hls"){
       const button=document.createElement("button");button.className="download";button.textContent="Analyser";
       button.addEventListener("click",()=>{void inspectHls(item.url,item.title,row);});row.append(button);
