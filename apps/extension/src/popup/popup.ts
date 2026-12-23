@@ -48,9 +48,9 @@ function extensionForMime(mime:string):string{
 function downloadFilename(item:MediaCandidate):string{
   const raw=item.title||"media";
   const safe=raw.replace(/[\\/:*?"<>|\u0000-\u001f]/g,"_").replace(/[. ]+$/,"").slice(0,120)||"media";
-  const extFromPath=(item.url.match(/\\.([a-z0-9]{2,5})(?:[?#]|$)/i)?.[1]??"").toLowerCase();
+  const extFromPath=(item.url.match(/\.([a-z0-9]{2,5})(?:[?#]|$)/i)?.[1]??"").toLowerCase();
   const ext= /^(mp4|webm|mov|m4v|ogv|mkv|mp3|m4a|aac|ogg|opus|wav|flac)$/.test(extFromPath)?"."+extFromPath:extensionForMime(item.mimeType);
-  return /\\.[a-z0-9]{2,5}$/i.test(safe)?safe:safe+ext;
+  return /\.[a-z0-9]{2,5}$/i.test(safe)?safe:safe+ext;
 }
 function render(items:MediaCandidate[]):void{
   detectedSubtitleFiles=items.filter(item=>item.kind==="subtitle");
@@ -98,7 +98,7 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
   const audioChoices=variantGroup?audioTracks.filter(t=>Boolean(t.url)&&t.groupId===variantGroup):audioTracks.filter(t=>Boolean(t.url));
   const groupedSubtitles=subtitleGroup?subtitleTracks.filter(t=>Boolean(t.url)&&t.groupId===subtitleGroup):[];
   const hlsSubtitleChoices=groupedSubtitles.length?groupedSubtitles:subtitleTracks.filter(t=>Boolean(t.url));
-  const detectedChoices=detectedSubtitleFiles.map(item=>({name:item.title,language:(item.title.match(/[_-]([a-z]{2})(?:\\.[^.]+)?$/i)?.[1]??undefined)?.toLowerCase(),url:item.url,forced:false}));
+  const detectedChoices=detectedSubtitleFiles.map(item=>({name:item.title,language:(item.title.match(/[_-]([a-z]{2})(?:\.[^.]+)?$/i)?.[1]??undefined)?.toLowerCase(),url:item.url,forced:false}));
   const subtitleChoices=[...hlsSubtitleChoices,...detectedChoices.filter(candidate=>!hlsSubtitleChoices.some(track=>track.url===candidate.url))];
   const audioSelect=audioChoices.length?addSelect(controls,"Piste audio",audioChoices.map((t,i)=>({value:String(i),label:[t.name,t.language,t.isDefault?"Par défaut":undefined].filter(Boolean).join(" · ")}))):undefined;
   if(audioSelect){const preferred=audioChoices.findIndex(t=>t.isDefault);audioSelect.value=String(preferred>=0?preferred:0);}
