@@ -34,10 +34,12 @@ function idFor(url:string):string{return url.slice(0,240)+":"+url.length;}
 async function storeNow(candidate:MediaCandidate):Promise<void>{
   const data=await chrome.storage.session.get(KEY);
   const all=(data[KEY] as MediaCandidate[]|undefined)??[];
+  const previous=all.find(x=>x.tabId===candidate.tabId&&x.url===candidate.url);
+  const merged:MediaCandidate={...previous,...candidate,mimeType:candidate.mimeType||previous?.mimeType||"",size:candidate.size??previous?.size,title:candidate.title&&candidate.title!=="Média sans nom"?candidate.title:previous?.title??candidate.title};
   const unique=all.filter(x=>!(x.tabId===candidate.tabId&&x.url===candidate.url));
   const other=unique.filter(x=>x.tabId!==candidate.tabId);
   const current=unique.filter(x=>x.tabId===candidate.tabId).slice(-(LIMIT-1));
-  await chrome.storage.session.set({[KEY]:other.concat(current,candidate)});
+  await chrome.storage.session.set({[KEY]:other.concat(current,merged)});
   await chrome.action.setBadgeText({tabId:candidate.tabId,text:String(Math.min(current.length+1,99))});
   await chrome.action.setBadgeBackgroundColor({tabId:candidate.tabId,color:"#2563eb"});
 }
