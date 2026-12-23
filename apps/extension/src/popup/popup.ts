@@ -13,6 +13,18 @@ let activeTabId:number|undefined;
 let detectedSubtitleFiles:MediaCandidate[]=[];
 let activePageTitle="";
 let activePageUrl="";
+const directDownloadNames=new Map<number,string>();
+chrome.downloads.onChanged.addListener(delta=>{
+  const name=directDownloadNames.get(delta.id);
+  if(!name)return;
+  if(delta.error?.current){
+    status.textContent="Téléchargement interrompu ("+delta.error.current+") : "+name;
+    directDownloadNames.delete(delta.id);
+  }else if(delta.state?.current==="complete"){
+    status.textContent="Téléchargement terminé : "+name;
+    directDownloadNames.delete(delta.id);
+  }
+});
 function renderJobs(jobs:DownloadJob[]):void{
   jobsList.replaceChildren();
   if(!jobs.length){const empty=document.createElement("p");empty.className="empty";empty.textContent="Aucun téléchargement HLS pour le moment.";jobsList.append(empty);return;}
@@ -66,7 +78,24 @@ function render(items:MediaCandidate[]):void{
     row.append(info);
     if(item.kind==="video"||item.kind==="audio"){
       const button=document.createElement("button");button.className="download";button.textContent="Télécharger";
-      button.addEventListener("click",()=>{void chrome.downloads.download({url:item.url,filename:downloadFilename(item),saveAs:true}).then(()=>{status.textContent="Téléchargement transmis au navigateur.";}).catch(error=>{const detail=error instanceof Error?error.message:String(error);status.textContent="Échec du téléchargement : "+detail;});});row.append(button);
+      button.addEventListener("click",()=>{
+        status.textContent="Démarrage du téléchargement…";
+        void chrome.downloads.download({url:item.url,filename:downloadFilename(item),saveAs:true}).then(async downloadId=>{
+          directDownloadNames.set(downloadId,item.title);
+          status.textContent="Téléchargement en cours : "+item.title;
+          const [download]=await chrome.downloads.search({id:downloadId});
+          if(download?.state==="interrupted"){
+            status.textContent="Téléchargement interrompu ("+(download.error??"cause inconnue")+") : "+item.title;
+            directDownloadNames.delete(downloadId);
+          }else if(download?.state==="complete"){
+            status.textContent="Téléchargement terminé : "+item.title;
+            directDownloadNames.delete(downloadId);
+          }
+        }).catch(error=>{
+          const detail=error instanceof Error?error.message:String(error);
+          status.textContent="Impossible de démarrer le téléchargement : "+detail;
+        });
+      });row.append(button);
     }else if(item.kind==="hls"){
       const button=document.createElement("button");button.className="download";button.textContent="Analyser";
       button.addEventListener("click",()=>{void inspectHls(item.url,item.title,row);});row.append(button);
