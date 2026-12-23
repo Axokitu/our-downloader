@@ -259,7 +259,7 @@ async function downloadDirectMedia(job:Job,control:JobControl):Promise<void>{
   await waitForJob(job,control);
   report(job,94,"Préparation du fichier…");
   const mime=(job.directMimeType||response.headers.get("content-type")||"application/octet-stream").split(";")[0].trim();
-  const safeFilename=(job.directFilename||safeName(job.title)).replace(/[\\/:*?"<>|\\u0000-\\u001f]/g,"_").slice(0,160)||"media";
+  const safeFilename=(job.directFilename||safeName(job.title)).replace(/[\\/:*?"<>|\u0000-\u001f]/g,"_").slice(0,160)||"media";
   const blobParts=chunks.map(chunk=>toArrayBuffer(chunk));
   const blob=new Blob(blobParts,{type:mime});
   const objectUrl=URL.createObjectURL(blob);
