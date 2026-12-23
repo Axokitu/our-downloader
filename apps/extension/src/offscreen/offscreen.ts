@@ -231,6 +231,8 @@ async function downloadDirectMedia(job:Job,control:JobControl):Promise<void>{
   }
   const finalUrl=response.url||job.directUrl;
   if(new URL(finalUrl).protocol!=="https:"&&new URL(finalUrl).protocol!=="http:")throw new Error("Redirection vers une URL non prise en charge.");
+  const responseMime=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
+  if(responseMime==="text/html"||responseMime==="application/json")throw new Error("Le serveur a renvoyé une page web au lieu du fichier média. Le lien peut nécessiter une session ou ne plus être valide.");
   const declaredLength=Number(response.headers.get("content-length")||0);
   if(declaredLength>maxFileBytes)throw new Error("Le fichier dépasse la limite de sécurité de 1 024 Mo du téléchargement direct.");
   if(!response.body)throw new Error("Le serveur n'a fourni aucun flux de données.");
