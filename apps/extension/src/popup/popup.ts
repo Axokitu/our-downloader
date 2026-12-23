@@ -13,21 +13,9 @@ let activeTabId:number|undefined;
 let detectedSubtitleFiles:MediaCandidate[]=[];
 let activePageTitle="";
 let activePageUrl="";
-const directDownloadNames=new Map<number,string>();
-chrome.downloads.onChanged.addListener(delta=>{
-  const name=directDownloadNames.get(delta.id);
-  if(!name)return;
-  if(delta.error?.current){
-    status.textContent="Téléchargement interrompu ("+delta.error.current+") : "+name;
-    directDownloadNames.delete(delta.id);
-  }else if(delta.state?.current==="complete"){
-    status.textContent="Téléchargement terminé : "+name;
-    directDownloadNames.delete(delta.id);
-  }
-});
 function renderJobs(jobs:DownloadJob[]):void{
   jobsList.replaceChildren();
-  if(!jobs.length){const empty=document.createElement("p");empty.className="empty";empty.textContent="Aucun téléchargement HLS pour le moment.";jobsList.append(empty);return;}
+  if(!jobs.length){const empty=document.createElement("p");empty.className="empty";empty.textContent="Aucun téléchargement pour le moment.";jobsList.append(empty);return;}
   jobs.slice(0,8).forEach(job=>{
     const card=document.createElement("article");card.className="job-item";
     const top=document.createElement("div");top.className="job-top";
@@ -79,21 +67,19 @@ function render(items:MediaCandidate[]):void{
     if(item.kind==="video"||item.kind==="audio"){
       const button=document.createElement("button");button.className="download";button.textContent="Télécharger";
       button.addEventListener("click",()=>{
-        status.textContent="Démarrage du téléchargement…";
-        void chrome.downloads.download({url:item.url,filename:downloadFilename(item),saveAs:true}).then(async downloadId=>{
-          directDownloadNames.set(downloadId,item.title);
-          status.textContent="Téléchargement en cours : "+item.title;
-          const [download]=await chrome.downloads.search({id:downloadId});
-          if(download?.state==="interrupted"){
-            status.textContent="Téléchargement interrompu ("+(download.error??"cause inconnue")+") : "+item.title;
-            directDownloadNames.delete(downloadId);
-          }else if(download?.state==="complete"){
-            status.textContent="Téléchargement terminé : "+item.title;
-            directDownloadNames.delete(downloadId);
+        button.disabled=true;
+        status.textContent="Démarrage du téléchargement dans Our Downloader…";
+        const jobId=crypto.randomUUID();
+        void chrome.runtime.sendMessage({type:"DIRECT_DOWNLOAD_START",job:{jobId,directUrl:item.url,directFilename:downloadFilename(item),directMimeType:item.mimeType,title:item.title,pageUrl:activePageUrl}}).then((result:{ok:boolean;error?:string})=>{
+          if(!result?.ok){
+            status.textContent="Impossible de démarrer : "+(result?.error??"erreur inconnue.");
+            button.disabled=false;
+            return;
           }
+          status.textContent="Téléchargement lancé dans Our Downloader. Consulte l'activité ci-dessous.";
         }).catch(error=>{
-          const detail=error instanceof Error?error.message:String(error);
-          status.textContent="Impossible de démarrer le téléchargement : "+detail;
+          status.textContent="Impossible de démarrer : "+(error instanceof Error?error.message:String(error));
+          button.disabled=false;
         });
       });row.append(button);
     }else if(item.kind==="hls"){
