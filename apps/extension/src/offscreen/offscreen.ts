@@ -27,7 +27,6 @@ const activeJobs=new Map<string,JobControl>();
 let ffmpegInstance:FFmpeg|undefined;
 let ffmpegLoading:Promise<FFmpeg>|undefined;
 let lastFfmpegLog="";
-const MAX_FFMPEG_ASSEMBLY_BYTES=1536*1024*1024;
 
 function safeName(value:string):string{
   return (value||"media").replace(/[\\/:*?"<>|]+/g,"_").replace(/\s+/g," ").replace(/\.(m3u8|mp4|ts)$/i,"").slice(0,100)||"media";
@@ -55,10 +54,9 @@ function getConfiguredMaxFileBytes(job:Job):number{
   return mb*1024*1024;
 }
 function getMaxFileBytes(job:Job):number{
-  return Math.min(getConfiguredMaxFileBytes(job),MAX_FFMPEG_ASSEMBLY_BYTES);
+  return getConfiguredMaxFileBytes(job);
 }
 function getSizeLimitMessage(job:Job):string{
-  if(getConfiguredMaxFileBytes(job)>MAX_FFMPEG_ASSEMBLY_BYTES)return "Limite technique de l'assemblage FFmpeg WebAssembly atteinte (1 536 Mo cumulés pour la vidéo, l'audio et les sous-titres). Réduis la qualité ou choisis une vidéo plus courte : les fichiers plus volumineux ne peuvent pas être assemblés de manière fiable par le moteur actuel.";
   return "La limite de taille configurée ("+Math.round(getConfiguredMaxFileBytes(job)/1024/1024)+" Mo cumulés) est atteinte.";
 }
 function httpErrorMessage(status:number,resource:string):string{
