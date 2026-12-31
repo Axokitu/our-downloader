@@ -135,10 +135,15 @@ function addDownloadControls(details:HTMLElement,title:string,videoUrl:string,au
   makeButton("Télécharger la vidéo seule","video");
   makeButton("Télécharger l’audio seul","audio",()=>({audio:audioChoices.length?audioChoices[Number(audioSelect?.value??0)]:undefined}));
   if(subtitleChoices.length)makeButton("Télécharger les sous-titres seuls","subtitle",()=>({subtitle:subtitleChoices[Number(subtitleSelect?.value??0)]}));
-  if(audioChoices.length||subtitleChoices.length){
-    const note=document.createElement("p");note.className="download-note";note.textContent="Tu peux aussi réunir les pistes sélectionnées dans un seul fichier MKV.";controls.append(note);
-    makeButton("Télécharger ensemble (MKV)","combined",()=>({audio:audioChoices[Number(audioSelect?.value??0)],subtitle:subtitleChoices[Number(subtitleSelect?.value??0)]}));
-  }
+  const note=document.createElement("p");note.className="download-note";
+  note.textContent=audioChoices.length||subtitleChoices.length
+    ?"Tu peux aussi réunir les pistes sélectionnées dans un seul fichier MKV."
+    :"Tu peux télécharger le flux dans un fichier MKV ; l'audio intégré sera conservé s'il est présent.";
+  controls.append(note);
+  makeButton("Télécharger ensemble (MKV)","combined",()=>({
+    audio:audioChoices.length?audioChoices[Number(audioSelect?.value??0)]:undefined,
+    subtitle:subtitleChoices.length?subtitleChoices[Number(subtitleSelect?.value??0)]:undefined
+  }));
   controls.append(progress);details.append(controls);
 }
 interface PageHlsDiagnostic {ok:boolean;stage:"playlist"|"segment"|"permission";status?:number;detail:string}
